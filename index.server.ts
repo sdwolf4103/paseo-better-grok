@@ -7,6 +7,7 @@ import { permissionModePresentation } from "./server/permission-modes.js";
 import { withPlanReviews, type PlanReviewBridge } from "./server/plan-review.js";
 import { withSubagentRows } from "./server/subagent-rows.js";
 import { withGrokMarkdown } from "./server/markdown.js";
+import { withTurnMetrics } from "./server/turn-metrics.js";
 import { withHiddenThinking } from "./server/thinking.js";
 import { todoPresentation } from "./server/todo-window.js";
 import { withGrokTasks } from "./server/tasks.js";
@@ -39,9 +40,13 @@ export default function contribute(server: PluginServerContext) {
         ...identity,
         connector: () => connectGrok(launch, bridge),
       }).connect(request);
-      return withGrokMarkdown(
-        withActivityMetadata(
-          withHiddenThinking(withSubagentRows(withGrokTasks(withPlanReviews(connection, bridge)))),
+      return withTurnMetrics(
+        withGrokMarkdown(
+          withActivityMetadata(
+            withHiddenThinking(
+              withSubagentRows(withGrokTasks(withPlanReviews(connection, bridge))),
+            ),
+          ),
         ),
       );
     },

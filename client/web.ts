@@ -22,12 +22,14 @@ export function GrokMarkdownStyle({ theme }: Pick<PluginHostProps, "theme">) {
   line-height: 1.5 !important;
   overflow-wrap: break-word;
 }
-[data-testid="grok-markdown"] :is(h1, h2, h3, h4, h5, h6) {
+[data-testid="grok-markdown"] :is(h1, h2, h3, h4, h5, h6),
+[data-testid="grok-markdown-heading"] {
   color: ${heading} !important;
   line-height: 1.4 !important;
   overflow-wrap: break-word;
 }
-[data-testid="grok-markdown"] :not(pre) > code {
+[data-testid="grok-markdown"] :not(pre) > code,
+[data-testid="grok-markdown-code"] {
   color: ${code} !important;
   background-color: transparent !important;
   overflow-wrap: anywhere;
@@ -47,7 +49,8 @@ export function GrokMarkdownStyle({ theme }: Pick<PluginHostProps, "theme">) {
   line-height: 1.5 !important;
 }
 @media (forced-colors: active) {
-  [data-testid="grok-markdown"] :is(h1, h2, h3, h4, h5, h6, code) { color: CanvasText !important; }
+  [data-testid="grok-markdown"] :is(h1, h2, h3, h4, h5, h6, code),
+  [data-testid="grok-markdown-heading"], [data-testid="grok-markdown-code"] { color: CanvasText !important; }
   [data-testid="grok-markdown"] a { color: LinkText !important; }
 }
 `,
@@ -64,4 +67,8 @@ export function GrokToolRowStyle() {
       line-height: 1.5 !important;
     }`,
   );
+}
+
+export function markdownLinkProps(href: string) {
+  return Platform.OS === "web" ? { href, target: "_blank", rel: "noopener noreferrer" } : {};
 }

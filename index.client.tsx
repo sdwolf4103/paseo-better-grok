@@ -1,4 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { registerTaskPills, TaskHistory } from "./client/tasks.js";
+import { tasksSchema } from "./shared/tasks.js";
 import { registerActivityPills } from "./client/activity-pills.js";
 import { SubagentRow } from "./client/activity.js";
 import { activitiesSchema, activitySchema } from "./shared/activity.js";
@@ -49,5 +51,14 @@ export default function contribute(client: PluginClientContext) {
     schema: activitySchema,
     Component: SubagentRow,
   });
-  return registerActivityPills(client);
+  client.addTimelineRenderer({
+    kind: "tasks",
+    version: 1,
+    schema: tasksSchema,
+    Component: TaskHistory,
+  });
+  const cleanups = [registerActivityPills(client), registerTaskPills(client)];
+  return async () => {
+    await Promise.all(cleanups.map((cleanup) => cleanup()));
+  };
 }

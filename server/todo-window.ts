@@ -75,6 +75,7 @@ export function withTodoWindow(connection: ProviderConnection): ProviderConnecti
       };
     },
     send(input) {
+      if (input.type === "session.open") sessions.delete(input.sessionId);
       return connection.send(input);
     },
     async close() {

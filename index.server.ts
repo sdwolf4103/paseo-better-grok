@@ -8,7 +8,8 @@ import { withPlanReviews, type PlanReviewBridge } from "./server/plan-review.js"
 import { withSubagentRows } from "./server/subagent-rows.js";
 import { withGrokMarkdown } from "./server/markdown.js";
 import { withHiddenThinking } from "./server/thinking.js";
-import { todoPresentation, withTodoWindow } from "./server/todo-window.js";
+import { todoPresentation } from "./server/todo-window.js";
+import { withGrokTasks } from "./server/tasks.js";
 import { toolPresentation } from "./server/tool-presentation.js";
 
 const identity = {
@@ -40,7 +41,7 @@ export default function contribute(server: PluginServerContext) {
       }).connect(request);
       return withGrokMarkdown(
         withActivityMetadata(
-          withHiddenThinking(withSubagentRows(withTodoWindow(withPlanReviews(connection, bridge)))),
+          withHiddenThinking(withSubagentRows(withGrokTasks(withPlanReviews(connection, bridge)))),
         ),
       );
     },

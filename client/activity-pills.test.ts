@@ -22,6 +22,7 @@ vi.mock("./activity.js", () => ({
   activityPopover: vi.fn((store: unknown) => ({ store })),
 }));
 
+vi.mock("./tasks.js", () => ({ registerTaskPills: () => async () => {}, TaskHistory: () => null }));
 vi.mock("./plan-review.js", () => ({ PlanReviewCard: vi.fn(() => null) }));
 vi.mock("./tool-row.js", () => ({ CompactToolRow: vi.fn(() => null) }));
 vi.mock("./markdown.js", () => ({ GrokMessage: vi.fn(() => null), messageSchema: {} }));
@@ -197,6 +198,7 @@ describe("Grok activity composer pills", () => {
       "plan-review",
       "activities",
       "subagent",
+      "tasks",
     ]);
     const renderer = h.client.addTimelineRenderer.mock.calls.find(
       ([entry]) => entry.kind === "activities",

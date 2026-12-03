@@ -1,8 +1,11 @@
-import { View } from "react-native";
+import { useMemo, type ReactNode } from "react";
+import { Linking, Platform, Text, View, processColor, type TextStyle } from "react-native";
 import type { PluginHostProps, PluginTimelineItemProps } from "@getpaseo/plugin/client";
-import { Markdown } from "@getpaseo/plugin/client/ui";
+import { Markdown, useToast } from "@getpaseo/plugin/client/ui";
+import type { MarkedToken, Token } from "marked";
 import { z } from "zod";
-import { GrokMarkdownStyle } from "./web.js";
+import { markdownLinkProps, GrokMarkdownStyle } from "./web.js";
+import { hostMarkdown, markdownLink, markdownText, markdownTokens } from "./markdown-model.js";
 
 export const messageSchema = z.object({ text: z.string() });
 
@@ -11,11 +14,186 @@ export function GrokMarkdown({
   theme,
   compact = false,
 }: Pick<PluginHostProps, "theme"> & { text: string; compact?: boolean }) {
+  const tokens = useMemo(() => markdownTokens(text), [text]);
+  const toast = useToast();
+  const references = tokens
+    .filter((token) => token.type === "def")
+    .map((token) => token.raw)
+    .join("\n");
+  const rich = (token: MarkedToken, key: number) => (
+    <Markdown key={key}>{`${token.raw}\n\n${references}`}</Markdown>
+  );
+  const foreground = processColor(theme.colors.foreground);
+  const dark =
+    typeof foreground === "number" &&
+    ((foreground >>> 16) & 255) * 299 +
+      ((foreground >>> 8) & 255) * 587 +
+      (foreground & 255) * 114 >
+      128_000;
+  const heading = dark ? "#b294e8" : "#7652a3";
+  const code = dark ? "#6bb6c9" : "#176c80";
+  const body: TextStyle = {
+    color: theme.colors.foreground,
+    fontSize: compact ? 13 : 14,
+    lineHeight: compact ? 20 : 21,
+  };
+  const inline = (items: Token[]): ReactNode[] =>
+    items.map((item, index) => {
+      const token = item as MarkedToken;
+      switch (token.type) {
+        case "codespan":
+          return (
+            <Text
+              key={index}
+              testID="grok-markdown-code"
+              style={{ color: code, fontFamily: "monospace" }}
+            >
+              {token.text}
+            </Text>
+          );
+        case "strong":
+          return (
+            <Text key={index} style={{ fontWeight: "700" }}>
+              {inline(token.tokens)}
+            </Text>
+          );
+        case "em":
+          return (
+            <Text key={index} style={{ fontStyle: "italic" }}>
+              {inline(token.tokens)}
+            </Text>
+          );
+        case "del":
+          return (
+            <Text key={index} style={{ textDecorationLine: "line-through" }}>
+              {inline(token.tokens)}
+            </Text>
+          );
+        case "br":
+          return "\n";
+        case "link": {
+          const href = markdownLink(token.href);
+          return (
+            <Text
+              key={index}
+              accessibilityRole={href ? "link" : undefined}
+              {...(href ? markdownLinkProps(href) : {})}
+              style={href ? { color: code, textDecorationLine: "underline" } : undefined}
+              onPress={
+                href && Platform.OS !== "web"
+                  ? () => {
+                      void Linking.openURL(href).catch(() =>
+                        toast.error("Unable to open this link."),
+                      );
+                    }
+                  : undefined
+              }
+            >
+              {token.autolink ? token.text : inline(token.tokens)}
+            </Text>
+          );
+        }
+        case "text":
+          return token.tokens ? (
+            <Text key={index}>{inline(token.tokens)}</Text>
+          ) : (
+            markdownText(token.text).replace(/\n/g, " ")
+          );
+        case "escape":
+          return token.text;
+        default:
+          return token.raw;
+      }
+    });
+  const blocks = (items: Token[]): ReactNode[] =>
+    items.map((item, index) => {
+      const token = item as MarkedToken;
+      if (token.type === "space" || token.type === "def" || token.type === "checkbox") return null;
+      if (hostMarkdown(token)) return rich(token, index);
+      switch (token.type) {
+        case "heading": {
+          const size = compact
+            ? [16, 15, 14, 13, 13, 13][token.depth - 1]
+            : [22, 20, 18, 16, 14, 14][token.depth - 1];
+          return (
+            <Text
+              key={index}
+              selectable
+              testID="grok-markdown-heading"
+              accessibilityRole="header"
+              style={{
+                ...body,
+                color: heading,
+                fontSize: size,
+                lineHeight: size * 1.4,
+                fontWeight: "600",
+              }}
+            >
+              {inline(token.tokens)}
+            </Text>
+          );
+        }
+        case "paragraph":
+        case "text":
+          return (
+            <Text key={index} selectable style={body}>
+              {token.tokens ? inline(token.tokens) : markdownText(token.text)}
+            </Text>
+          );
+        case "blockquote":
+          return (
+            <View
+              key={index}
+              style={{
+                borderLeftWidth: 2,
+                borderColor: theme.colors.border,
+                paddingLeft: 12,
+                gap: 8,
+              }}
+            >
+              {blocks(token.tokens)}
+            </View>
+          );
+        case "list":
+          return (
+            <View key={index} style={{ gap: token.loose ? 8 : 4 }}>
+              {token.items.map((entry, position) => (
+                <View key={position} style={{ flexDirection: "row", gap: 8 }}>
+                  <Text
+                    style={body}
+                    accessibilityLabel={
+                      entry.task ? (entry.checked ? "Completed" : "Pending") : undefined
+                    }
+                  >
+                    {entry.task
+                      ? entry.checked
+                        ? "☑"
+                        : "☐"
+                      : token.ordered
+                        ? `${Number(token.start) + position}.`
+                        : "•"}
+                  </Text>
+                  <View style={{ flex: 1, minWidth: 0, gap: 4 }}>{blocks(entry.tokens)}</View>
+                </View>
+              ))}
+            </View>
+          );
+        case "hr":
+          return (
+            <View key={index} style={{ borderTopWidth: 1, borderColor: theme.colors.border }} />
+          );
+        default:
+          return rich(token, index);
+      }
+    });
   return (
     <View testID="grok-markdown" style={{ minWidth: 0 }}>
       <GrokMarkdownStyle theme={theme} />
-      <View testID={compact ? "grok-compact-markdown" : undefined}>
-        <Markdown>{text}</Markdown>
+      <View
+        testID={compact ? "grok-compact-markdown" : undefined}
+        style={{ gap: compact ? 8 : 12 }}
+      >
+        {blocks(tokens)}
       </View>
     </View>
   );

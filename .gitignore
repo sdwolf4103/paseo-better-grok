@@ -1,0 +1,26 @@
+node_modules/
+coverage/
+*.tsbuildinfo
+.DS_Store
+.env
+.env.*
+!.env.example
+Keeper-note.md
+.playwright-mcp/
+
+# Internal instructions and private artifacts (not public source)
+AGENTS.md
+CLAUDE.md
+notes/
+private/
+backup/
+backups/
+logs/
+*.log
+testoutputs/
+test-results/
+playwright-report/
+screenshots/
+sessions/
+conversations/
+會話/

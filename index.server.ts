@@ -1,0 +1,49 @@
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { runAcpProvider } from "@getpaseo/plugin/server/acp";
+import { connectGrok } from "./server/grok.js";
+import { withActivityMetadata } from "./server/activity-metadata.js";
+import { activityPresentation } from "./server/activity.js";
+import { permissionModePresentation } from "./server/permission-modes.js";
+import { withPlanReviews, type PlanReviewBridge } from "./server/plan-review.js";
+import { withSubagentRows } from "./server/subagent-rows.js";
+import { withGrokMarkdown } from "./server/markdown.js";
+import { withHiddenThinking } from "./server/thinking.js";
+import { todoPresentation, withTodoWindow } from "./server/todo-window.js";
+import { toolPresentation } from "./server/tool-presentation.js";
+
+const identity = {
+  id: "grok-plan-approval",
+  label: "Grok · Plan approval",
+  transformers: [
+    permissionModePresentation,
+    activityPresentation,
+    todoPresentation,
+    toolPresentation,
+  ],
+};
+
+export default function contribute(server: PluginServerContext) {
+  const provider = runAcpProvider({ ...identity, command: ["grok", "agent", "stdio"] });
+  server.registerProvider({
+    ...provider,
+    launchWrap: false,
+    async connect(request) {
+      const launch = request.launch;
+      if (!launch) throw new Error("Grok requires a daemon-resolved launch command");
+      if (!request.capabilities.includes("timeline.plugin"))
+        throw new Error("Update Paseo to use plan review comments");
+      const bridge: PlanReviewBridge = { decisions: new Map() };
+      // Keep unattended auto-accept unset: each Plan waits for the permission response.
+      const connection = await runAcpProvider({
+        ...identity,
+        connector: () => connectGrok(launch, bridge),
+      }).connect(request);
+      return withGrokMarkdown(
+        withActivityMetadata(
+          withHiddenThinking(withSubagentRows(withTodoWindow(withPlanReviews(connection, bridge)))),
+        ),
+      );
+    },
+  });
+  return () => {};
+}

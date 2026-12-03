@@ -1,0 +1,7 @@
+{
+  "id": "grok-plan-approval",
+  "requirements": {
+    "paseo": ">=0.18.2"
+  },
+  "build": [["npm", "ci", "--ignore-scripts", "--omit=dev"]]
+}

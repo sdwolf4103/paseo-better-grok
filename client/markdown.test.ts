@@ -247,6 +247,37 @@ describe("newer native full-message Markdown regression", () => {
     }
   });
 
+  it("does not duplicate task-list markers in native full, compact and web compact rendering", () => {
+    const cases = [
+      ["tight", "- [x] done\n- [ ] pending", ["☑", "☐"]],
+      ["loose", "- [x] done\n\n- [ ] pending", ["☑", "☐"]],
+      ["nested", "- parent\n  - [x] nested done\n\n  - [ ] nested pending", ["•", "☑", "☐"]],
+      ["ordered", "3. [x] done\n\n4. [ ] pending", ["☑", "☐"]],
+    ] as const;
+    for (const platformName of ["ios", "android"]) {
+      platform.OS = platformName;
+      for (const compact of [false, true]) {
+        for (const [name, text, markers] of cases) {
+          const tree = GrokMarkdown({ text, theme: regressionTheme(), compact });
+          const rendered = JSON.stringify(tree);
+          for (const marker of markers)
+            expect(rendered.split(marker), `${name}, ${compact}`).toHaveLength(2);
+          expect(rendered, `${name}, ${compact}`).not.toContain("[x]");
+          expect(rendered, `${name}, ${compact}`).not.toContain("[ ]");
+          expect(rendered, `${name}, ${compact}`).toContain("done");
+          expect(rendered, `${name}, ${compact}`).toContain("pending");
+        }
+      }
+    }
+    platform.OS = "web";
+    const compactWeb = GrokMarkdown({ text: cases[1][1], theme: regressionTheme(), compact: true });
+    const webText = JSON.stringify(compactWeb);
+    expect(webText.split("☑")).toHaveLength(2);
+    expect(webText.split("☐")).toHaveLength(2);
+    expect(webText).not.toContain("[x]");
+    expect(webText).not.toContain("[ ]");
+  });
+
   it("delegates rich content and reference links to host Markdown", () => {
     platform.OS = "ios";
     const full = GrokMarkdown({

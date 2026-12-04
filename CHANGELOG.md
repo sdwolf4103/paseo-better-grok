@@ -11,14 +11,18 @@ This version is prepared locally for Git distribution and official Paseo registr
 - Manual Plan approval with whole-plan and source-line comments, revision requests, cancellation, and protection against stale review cards.
 - Ask, Auto-review, and Always approve modes, including reapplying an explicitly selected mode and restoring saved conversation selections.
 - Native-compatible Always permission responses using one-time allow options while keeping Plans manual.
+- Suspend plugin automatic permission replies after native mode commands until an explicit mode selection receives native confirmation; historical session events do not confirm a live command.
+- Render tight, loose, nested and ordered Markdown task lists with one checkbox marker per item on native and compact surfaces.
 - Native context usage and compaction lifecycle presentation; context policy remains controlled by Grok.
 - Task and background activity views for commands, monitors, and subagents, including bounded snapshot restoration.
-- Reply Markdown copying, completed-turn duration, and dedicated tool presentation.
+- Native assistant reply storage preserves new reply text when the plugin is disabled or removed, with host-native Markdown and copying plus public completed-turn metrics.
+- Retain the legacy message renderer for earlier saved plugin replies; existing plugin rows and plugin-only cards remain plugin-dependent and are not migrated.
+- Dedicated tool presentation.
 - Filtering of synthetic hidden notifications and reasoning updates from newly rendered conversation content.
 
 ### Distribution and compatibility
 
 - Paseo requirement: `>=0.18.2`; authenticated Grok CLI required on the daemon machine.
 - Git dependency preparation uses the committed lockfile with lifecycle scripts disabled and development dependencies omitted.
-- The ACP SDK remains a declared runtime dependency. Paseo supplies its plugin SDK and Zod at runtime.
+- The ACP SDK remains a declared runtime dependency. Paseo supplies its public plugin SDK and host modules; Git preparation also installs the locked Zod dependency needed by the ACP SDK peer requirement.
 - Plugins run as trusted, unsandboxed daemon code. See [OVERVIEW.md](OVERVIEW.md) for capabilities, data access, and limitations.

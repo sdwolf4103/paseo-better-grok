@@ -16,14 +16,14 @@ Use Paseo 0.18.2 or later with plugins enabled and an authenticated Grok CLI ava
 - Choose Ask, Auto-review, or Always approve for tool permissions. Plan review remains manual in every mode. Always approve selects the first available one-time allow option for eligible tool permission requests.
 - Inspect background commands, monitors, subagents, and task progress.
 - Display native context usage and compaction progress. Grok owns context pruning and compaction policy.
-- Copy a reply's raw Markdown and view completed-turn duration.
+- Keep new assistant replies in Paseo's native format, with host-provided Markdown, copying, and completed-turn timing when supported.
 
 ## Data and permissions
 
 Plugins execute as trusted, unsandboxed code on the daemon machine with access to files, processes, credentials, and the network. The plugin starts Grok with the daemon-resolved environment and reads local Grok session records to restore permission modes. Prompts, tool results, and other conversation context are processed by the configured Grok agent provider according to its configuration. Plan comments are sent to Grok when submitted. Conversation and activity data appear in Paseo timelines.
 
-Always approve can allow consequential tool actions, including requests produced by explicit ask rules or protective checks. Use it only in a trusted workspace. Requests without a supported one-time allow option remain manual.
+Always approve can allow consequential tool actions, including requests produced by explicit ask rules or protective checks. Use it only in a trusted workspace. Requests without a supported one-time allow option remain manual. After a native `/always-approve` or `/yolo` command, the plugin suspends automatic tool-permission replies until an explicit mode selection receives native confirmation. The composer retains the last acknowledged selection while native policy may differ.
 
 ## Limitations
 
-Existing conversations retain their selected provider. Existing saved timeline rows may retain earlier presentation. Activity controls display status; stopping work uses Grok's tools or Paseo's Stop control. Unconfirmed or interrupted activity may display an unknown status. Launch wraps and per-session environment overrides are unsupported. Host-specific assistant actions and streaming presentation may differ from Paseo's built-in providers; Markdown styling also varies by client.
+Existing conversations retain their selected provider. New assistant reply text remains host-renderable after disabling or removing the plugin. Earlier saved plugin messages and plugin-only cards still depend on the plugin; this update does not migrate stored conversations. Legacy reply colors, per-message raw Markdown Copy, and inline elapsed labels remain available for earlier plugin replies while enabled. New reply actions and timing placement follow the host client. Activity controls display status; stopping work uses Grok's tools or Paseo's Stop control. Unconfirmed or interrupted activity may display an unknown status. Launch wraps and per-session environment overrides are unsupported. Host-specific assistant actions and streaming presentation may differ from Paseo's built-in providers; Markdown styling also varies by client.

@@ -7,20 +7,20 @@ A Paseo plugin for Grok with a cleaner timeline, native context tracking, backgr
 ## What you get
 
 - **Plan review with comments.** Review numbered Markdown source lines, add whole-plan or line comments, and approve, request changes, or abandon a plan. Plans always wait for manual review, including in Always approve mode.
-- **Native approval modes.** Choose **Ask**, **Auto-review**, or **Always approve** in Paseo's mode selector. Selecting a mode again reapplies it while the conversation is idle. Always approve answers eligible tool permission requests with the first one-time allow option.
+- **Native approval modes.** Choose **Ask**, **Auto-review**, or **Always approve** in Paseo's mode selector. Always approve answers eligible tool permission requests with the first one-time allow option.
 - **Context usage and compaction progress.** Show the latest reported parent-session context usage against the current model's capacity, and follow native compaction status. Grok controls pruning and compaction policy.
 - **Background work in one place.** Inspect commands, monitors, and subagents through **Grok activity**, including available output and progress. Compact tool rows keep the timeline readable.
 - **Focused tasks and replies.** Keep active and reopened tasks visible while hiding routine task-update calls and raw reasoning updates from newly rendered turns.
 - **Interactive clarification.** Answer single-choice, multiple-choice, custom **Other**, and free-text questions through Paseo forms.
-- **Markdown replies, copying, and timing.** Read formatted replies, copy each message block's original Markdown, and see completed-turn duration when available. Presentation follows the plugin and host client capabilities.
+- **Native reply storage.** New replies use Paseo's native assistant messages, so their text remains readable after disabling or removing the plugin. Markdown, copying, and completed-turn timing use the host client's presentation and capabilities.
 
 ## Preview
 
-Current plugin components rendered with sample data in an isolated desktop preview. The surrounding presentation and host services are mocked; these images illustrate the components and are not full-app Paseo screenshots.
+Plugin components rendered with sample data in an isolated desktop preview. The surrounding presentation and host services are mocked; these images illustrate the components and are not full-app Paseo screenshots. The reply preview shows the legacy renderer retained for earlier saved plugin messages.
 
-### Read a fully rendered Markdown reply
+### Legacy Markdown reply renderer
 
-Headings, inline code, links, lists, quotations, code blocks, and tables together in a complete reply. This original sample illustrates the desktop Markdown styling; presentation can vary with the host client.
+Earlier saved plugin replies retain this renderer while the plugin is enabled. New replies use Paseo's native Markdown and assistant actions; their colors, copy granularity, and timing placement follow the host client.
 
 [![Complete Markdown reply with purple headings, cyan inline code and links, a code block, and a table](assets/screenshots/markdown-colors.png)](assets/screenshots/markdown-colors.png)
 
@@ -61,11 +61,13 @@ Confirm the plugin is `running`, then start a **new conversation** and select **
 
 ## Behavior and limitations
 
-- Finish or stop an active turn and resolve pending permission prompts before changing approval modes.
+- Finish or stop an active turn and resolve pending permission prompts before changing approval modes. The adapter reapplies explicit mode-selection requests received from Paseo, including requests for the same mode. Same-mode clicks depend on the client sending that request.
+- After a native `/always-approve` or `/yolo` command, the plugin suspends its automatic tool-permission replies. The composer retains the last acknowledged selection while Grok may have changed its policy. Use Paseo's mode control to apply the desired mode again when idle; automatic replies resume only after native confirmation.
 - **Always approve** can allow requests raised by explicit ask rules, hooks, and protective checks. Plan reviews remain manual; tool requests without a supported one-time allow option remain manual.
 - Paseo saves the selected approval mode per conversation. On first import, local Grok session records can restore a recorded Always approve state; missing or incomplete records fall back to Ask. Reselect Auto-review after import when its state cannot be recovered.
 - **Grok activity** displays status and output. Stop running work through Grok's tools or Paseo's **Stop** action. Unconfirmed or replayed unfinished work may show `unknown` or a pending-confirmation label.
-- Context readings depend on native usage reports. Markdown appearance and assistant actions vary by client; existing saved timeline rows can retain their earlier presentation.
+- New assistant replies remain native, including their text and message identity. Disabling or removing the plugin preserves their readability through Paseo. Earlier saved plugin messages and plugin-only cards still require the plugin; this update does not migrate existing conversation records.
+- New replies use host-native Markdown and copying. The plugin reports completed-turn `Elapsed` metrics; their visibility and placement depend on the host. Legacy per-message Copy, custom reply colors, and inline elapsed labels apply only to earlier saved plugin replies while enabled. Context readings depend on native usage reports.
 - The daemon-resolved environment launches Grok. Per-session environment overrides and launch wraps are unsupported. Future Paseo and Grok releases require compatibility checks.
 
 <details>
@@ -81,7 +83,7 @@ npm run lint
 npm run format:check
 ```
 
-Use `npm run format` to format changed files. Paseo supplies `@getpaseo/plugin` and Zod at runtime; their development dependencies support standalone checks. The ACP SDK stays declared and locked as a runtime dependency.
+Use `npm run format` to format changed files. Paseo supplies its public plugin SDK and host modules. Development dependencies support standalone checks. Git preparation also installs the ACP SDK's locked runtime dependency tree, including Zod 4.6.7 to satisfy its peer requirement. The ACP SDK stays declared and locked as a runtime dependency.
 
 For local-directory installation, prepare production dependencies in a separate plugin copy, then register it with your intended development daemon:
 

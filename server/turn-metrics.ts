@@ -1,13 +1,6 @@
-import type {
-  ProviderConnection,
-  ProviderEvent,
-  ProviderTimelineItem,
-} from "@getpaseo/plugin/server/provider";
+import type { ProviderConnection, ProviderEvent } from "@getpaseo/plugin/server/provider";
 
-type Reply = Extract<ProviderTimelineItem, { type: "plugin" }> & {
-  data: { text: string };
-};
-type Turn = { startedAt: number; reply?: Reply };
+type Turn = { startedAt: number };
 
 const now = () => performance.now();
 
@@ -18,20 +11,7 @@ function elapsed(milliseconds: number) {
     : `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`;
 }
 
-function isGrokReply(item: ProviderTimelineItem): item is Reply {
-  return (
-    item.type === "plugin" &&
-    item.pluginId === "grok-plan-approval" &&
-    item.kind === "message" &&
-    item.version === 1 &&
-    typeof item.data === "object" &&
-    item.data !== null &&
-    !Array.isArray(item.data) &&
-    typeof item.data.text === "string"
-  );
-}
-
-/** Add elapsed time to completed Grok replies and preserve public turn metrics. */
+/** Add elapsed time to completed public turn metrics. */
 export function withTurnMetrics(
   connection: ProviderConnection,
   clock: () => number = now,
@@ -56,18 +36,6 @@ export function withTurnMetrics(
         const turn = turns?.get(event.turnId);
         if (event.state === "completed" && turn) {
           const value = elapsed(clock() - turn.startedAt);
-          const reply = turn.reply;
-          if (reply) {
-            const replyEvent: ProviderEvent = {
-              type: "timeline.item",
-              sessionId: event.sessionId,
-              item: {
-                ...reply,
-                data: Object.assign({}, reply.data, { elapsed: value }),
-              },
-            };
-            for (const listener of listeners) listener(replyEvent);
-          }
           event = {
             ...event,
             metrics: [...(event.metrics ?? []), { label: "Elapsed", value }],
@@ -78,10 +46,6 @@ export function withTurnMetrics(
       }
     } else if (event.type === "session.closed" || event.type === "session.runtime_failed") {
       starts.delete(event.sessionId);
-    } else if (event.type === "timeline.item" && isGrokReply(event.item)) {
-      const turns = starts.get(event.sessionId);
-      const turn = turns && [...turns.values()].at(-1);
-      if (turn) turn.reply = event.item;
     }
     for (const listener of listeners) listener(event);
   });

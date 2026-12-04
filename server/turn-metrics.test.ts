@@ -31,71 +31,70 @@ const turn = (
   extra: Record<string, unknown> = {},
 ): ProviderEvent => ({ type: "session.turn", sessionId, turnId, state, ...extra }) as ProviderEvent;
 
-it("adds monotonic duration to completed turn metrics, retaining host metrics and turn IDs", () => {
+it("passes native assistant chunks and completion unchanged while adding public turn metrics", () => {
   const h = harness();
   h.emit(turn("s", "t", "started"));
-  h.emit({
-    type: "timeline.item",
-    sessionId: "s",
-    item: {
-      type: "plugin",
-      id: "reply",
-      pluginId: "grok-plan-approval",
-      kind: "message",
-      version: 1,
-      data: { text: "# reply" },
+  const chunks: ProviderEvent[] = [
+    {
+      type: "timeline.item",
+      sessionId: "s",
+      item: { type: "assistant_message", id: "a", messageId: "m", text: "# Partial" },
     },
-  });
+    {
+      type: "timeline.item",
+      sessionId: "s",
+      item: {
+        type: "assistant_message",
+        id: "a",
+        messageId: "m",
+        text: "# Complete",
+        revertToken: { native: "token" },
+      },
+    },
+  ];
+  for (const chunk of chunks) h.emit(chunk);
+  expect(h.events).toEqual([turn("s", "t", "started"), ...chunks]);
+  h.setTime(5_010);
+  h.emit(turn("s", "t", "completed", { metrics: [{ label: "Tokens", value: "10" }] }));
+  expect(h.events).toEqual([
+    turn("s", "t", "started"),
+    ...chunks,
+    {
+      ...turn("s", "t", "completed", {
+        metrics: [
+          { label: "Tokens", value: "10" },
+          { label: "Elapsed", value: "5.0s" },
+        ],
+      }),
+    },
+  ]);
+  expect(h.events.filter((event) => event.type === "timeline.item")).toEqual(chunks);
+});
+
+it("keeps the first start time when the native turn-start event repeats", () => {
+  const h = harness();
+  h.emit(turn("s", "t", "started"));
   h.setTime(2_510);
   h.emit(turn("s", "t", "started"));
   h.setTime(5_010);
-  h.emit(turn("s", "t", "completed", { metrics: [{ label: "Tokens", value: "10" }] }));
-  expect(h.events.at(-1)).toMatchObject({
-    type: "session.turn",
-    sessionId: "s",
-    turnId: "t",
-    state: "completed",
-    metrics: [
-      { label: "Tokens", value: "10" },
-      { label: "Elapsed", value: "5.0s" },
-    ],
-  });
-  expect(h.events.at(-2)).toMatchObject({
-    type: "timeline.item",
-    sessionId: "s",
-    item: { id: "reply", data: { text: "# reply", elapsed: "5.0s" } },
-  });
+  h.emit(turn("s", "t", "completed"));
+  expect(h.events.at(-1)).toMatchObject({ metrics: [{ label: "Elapsed", value: "5.0s" }] });
 });
 
 it("isolates sessions and turn IDs and passes replay completions without invented timing", () => {
   const h = harness();
   h.emit(turn("s", "other", "started"));
   h.emit(turn("elsewhere", "t", "started"));
-  h.emit({
-    type: "timeline.item",
-    sessionId: "s",
-    item: {
-      type: "plugin",
-      id: "reply",
-      pluginId: "grok-plan-approval",
-      kind: "message",
-      version: 1,
-      data: { text: "ignored replay" },
-    },
-  });
   h.setTime(1_010);
   h.emit(turn("s", "t", "completed"));
   expect(h.events.at(-1)).toEqual(turn("s", "t", "completed"));
-  expect(h.events.some((event) => event.type === "timeline.item" && "elapsed" in event.item)).toBe(
-    false,
-  );
   h.emit(turn("s", "other", "completed"));
   expect(h.events.at(-1)).toMatchObject({ metrics: [{ label: "Elapsed", value: "1.0s" }] });
   h.emit(turn("elsewhere", "t", "completed"));
   expect(h.events.at(-1)).toMatchObject({ metrics: [{ label: "Elapsed", value: "1.0s" }] });
 });
 
-it("fans one transformed event out to concurrent listeners and honors unsubscribe", () => {
+it("fans events out to concurrent listeners and honors unsubscribe", () => {
   const h = harness();
   const first: ProviderEvent[] = [];
   const second: ProviderEvent[] = [];

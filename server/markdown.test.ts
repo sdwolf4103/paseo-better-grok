@@ -1,8 +1,17 @@
 import { expect, it, vi } from "vitest";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
 import type { ProviderConnection, ProviderEvent } from "@getpaseo/plugin/server/provider";
-import { withGrokMarkdown } from "./markdown.js";
+import contribute from "../index.server.js";
+import { connectGrok } from "./grok.js";
 
-it("scopes reply rendering to the Grok connection and retains streamed IDs, lifecycle, and cleanup", async () => {
+vi.mock("@getpaseo/plugin/server/acp", () => ({
+  runAcpProvider: (provider: { connector?: () => Promise<ProviderConnection> }) => ({
+    connect: async () => (provider.connector ? provider.connector() : undefined),
+  }),
+}));
+vi.mock("./grok.js", () => ({ connectGrok: vi.fn() }));
+
+it("registers Grok streams as native assistant messages without duplicate plugin replies", async () => {
   const listeners = new Set<(event: ProviderEvent) => void>();
   const native: ProviderConnection = {
     version: 1,
@@ -11,86 +20,93 @@ it("scopes reply rendering to the Grok connection and retains streamed IDs, life
     close: vi.fn(async () => {}),
     onEvent(listener) {
       listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return () => listeners.delete(listener);
     },
   };
-  const connection = withGrokMarkdown(native);
+  vi.mocked(connectGrok).mockResolvedValue(native as never);
+
+  let registration: Parameters<PluginServerContext["registerProvider"]>[0] | undefined;
+  contribute({
+    registerProvider: vi.fn((provider) => (registration = provider)),
+  } as unknown as PluginServerContext);
+  expect(registration).toBeDefined();
   const events: ProviderEvent[] = [];
-  const off = connection.onEvent((e) => events.push(e));
+  const connection = await registration!.connect({
+    capabilities: ["prompt.message", "timeline.plugin"],
+    launch: { command: ["grok", "agent", "stdio"] },
+  } as unknown as Parameters<NonNullable<typeof registration>["connect"]>[0]);
+  const off = connection.onEvent((event) => events.push(event));
   const emit = (event: ProviderEvent) => {
     for (const listener of listeners) listener(event);
   };
-  for (const [id, text] of [
-    ["first", "# Partial"],
-    ["first", "# Answer\n\n`result`"],
-    ["second", "Separate answer"],
-  ])
-    emit({ type: "timeline.item", sessionId: "s", item: { type: "assistant_message", id, text } });
-  expect(events.map((e) => (e.type === "timeline.item" ? e.item : null))).toEqual([
+
+  emit({ type: "session.turn", sessionId: "s", turnId: "t", state: "started" });
+  const chunks: ProviderEvent[] = [
     {
-      type: "plugin",
-      id: "first",
-      pluginId: "grok-plan-approval",
-      kind: "message",
-      version: 1,
-      data: { text: "# Partial" },
+      type: "timeline.item",
+      sessionId: "s",
+      item: { type: "assistant_message", id: "a", messageId: "m", text: "# Partial" },
     },
     {
-      type: "plugin",
-      id: "first",
-      pluginId: "grok-plan-approval",
-      kind: "message",
-      version: 1,
-      data: { text: "# Answer\n\n`result`" },
+      type: "timeline.item",
+      sessionId: "s",
+      item: {
+        type: "assistant_message",
+        id: "a",
+        messageId: "m",
+        text: "# Complete",
+        revertToken: { native: "message" },
+      },
     },
-    {
-      type: "plugin",
-      id: "second",
-      pluginId: "grok-plan-approval",
-      kind: "message",
-      version: 1,
-      data: { text: "Separate answer" },
-    },
-  ]);
-  emit({
+  ];
+  for (const chunk of chunks) emit(chunk);
+  const completed: ProviderEvent = {
+    type: "session.turn",
+    sessionId: "s",
+    turnId: "t",
+    state: "completed",
+    metrics: [{ label: "Tokens", value: "10" }],
+  };
+  emit(completed);
+  const legacy: ProviderEvent = {
     type: "timeline.item",
     sessionId: "s",
     item: {
-      type: "assistant_message",
-      id: "revertible",
-      text: "Reply",
-      revertToken: { native: "message" },
+      type: "plugin",
+      id: "old",
+      pluginId: "grok-plan-approval",
+      kind: "message",
+      version: 1,
+      data: { text: "historical reply" },
     },
+  };
+  emit(legacy);
+
+  expect(events.slice(1, 3)).toEqual(chunks);
+  expect(events).toHaveLength(5);
+  expect(events[3]).toMatchObject({
+    type: "session.turn",
+    state: "completed",
+    metrics: [
+      { label: "Tokens", value: "10" },
+      { label: "Elapsed", value: expect.any(String) },
+    ],
   });
-  expect(events.at(-1)).toMatchObject({ item: { revertToken: { native: "message" } } });
-  const plan: ProviderEvent = {
-    type: "timeline.item",
-    sessionId: "s",
-    item: {
-      type: "plugin",
-      id: "plan",
-      pluginId: "grok-plan-approval",
-      kind: "plan-review",
-      version: 1,
-      data: {},
-    },
-  };
-  emit(plan);
-  expect(events.at(-1)).toBe(plan);
-  const error: ProviderEvent = {
-    type: "session.runtime_failed",
-    sessionId: "s",
-    error: { message: "Closed" },
-  };
-  emit(error);
-  expect(events.at(-1)).toBe(error);
-  const interrupt = { type: "session.interrupt" as const, requestId: "stop", sessionId: "s" };
-  await connection.send(interrupt);
-  expect(native.send).toHaveBeenCalledWith(interrupt);
+  expect(events[4]).toEqual(legacy);
+  expect(
+    events.filter(
+      (event) =>
+        event.type === "timeline.item" &&
+        event.item.type === "plugin" &&
+        event.item.kind === "message",
+    ),
+  ).toEqual([legacy]);
+
+  const cancel = { type: "session.interrupt" as const, requestId: "stop", sessionId: "s" };
+  await connection.send(cancel);
+  expect(native.send).toHaveBeenCalledWith(cancel);
   off();
-  expect(listeners.size).toBe(0);
   await connection.close();
   expect(native.close).toHaveBeenCalledOnce();
+  expect(listeners.size).toBe(0);
 });

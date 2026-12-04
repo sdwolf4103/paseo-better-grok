@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readSessionMode } from "./session-mode.js";
 import { runAcpProvider, type AcpStreamMessage } from "@getpaseo/plugin/server/acp";
 import type { ProviderEvent } from "@getpaseo/plugin/server/provider";
 import {
@@ -214,50 +218,92 @@ describe("native pager Always approval flow", () => {
     }
   });
 
-  it.each(["grok-ask", "grok-always"] as const)(
-    "suspends Always during native slash commands and restores the observed %s state",
-    async (mode) => {
-      let finish!: (mode: "grok-ask" | "grok-always") => void;
-      const restore = vi.fn(
-        () =>
-          new Promise<"grok-ask" | "grok-always">((resolve) => {
-            finish = resolve;
-          }),
+  it.each([
+    ["/always-approve off", false],
+    ["/always-approve off", true],
+    ["/yolo", false],
+    ["/yolo", true],
+  ] as const)(
+    "keeps %s manual after error=%s despite stale events until a mode is acknowledged",
+    async (command, error) => {
+      const home = await mkdtemp(join(tmpdir(), "grok-stale-policy-"));
+      const sessionId = "00000000-0000-4000-8000-000000000001";
+      const directory = join(home, "sessions", encodeURIComponent("/workspace"), sessionId);
+      await mkdir(directory, { recursive: true });
+      await writeFile(
+        join(directory, "events.jsonl"),
+        `${JSON.stringify({ type: "turn_started", yolo_mode: true })}\n`,
+      );
+      const restore = vi.fn((cwd: string, id: string) =>
+        readSessionMode(cwd, id, { GROK_HOME: home }),
       );
       const h = harness(restore);
+      const mode = (id: number) => ({
+        ...setMode("grok-always", id),
+        params: { sessionId, modeId: "grok-always" },
+      });
+      const permission = (id: string) => toolPermission(id, { sessionId });
+      const reply = (id: string) =>
+        h.writer.write({ jsonrpc: "2.0", id, result: { outcome: { outcome: "cancelled" } } });
       try {
-        await selectAlways(h);
+        expect(await readSessionMode("/workspace", sessionId, { GROK_HOME: home })).toBe(
+          "grok-always",
+        );
+        await h.writer.write(open);
+        h.incoming.enqueue({ jsonrpc: "2.0", id: 1, result: { sessionId } });
+        await h.reader.read();
+        await h.writer.write(mode(2));
+        h.incoming.enqueue({ jsonrpc: "2.0", id: 2, result: {} });
+        await h.reader.read();
         await h.writer.write({
           jsonrpc: "2.0",
           id: 10,
           method: "session/prompt",
-          params: { sessionId: "native", prompt: [{ type: "text", text: "/always-approve off" }] },
+          params: { sessionId, prompt: [{ type: "text", text: command }] },
         });
-        const request = toolPermission("during-slash");
-        h.incoming.enqueue(request);
-        expect((await h.reader.read()).value).toEqual(request);
-        h.incoming.enqueue({ jsonrpc: "2.0", id: 10, result: { stopReason: "end_turn" } });
-        await vi.waitFor(() => expect(restore).toHaveBeenCalledWith("/workspace", "native"));
-        finish(mode);
-        expect((await h.reader.read()).value).toMatchObject({
-          params: { update: { sessionUpdate: "current_mode_update", currentModeId: mode } },
-        });
-        expect((await h.reader.read()).value).toMatchObject({
-          id: 10,
-          result: { stopReason: "end_turn" },
-        });
-        const after = toolPermission("after-slash");
+        const during = permission("during-slash");
+        h.incoming.enqueue(during);
+        expect((await h.reader.read()).value).toEqual(during);
+        await reply("during-slash");
+        const done: AcpStreamMessage = error
+          ? { jsonrpc: "2.0", id: 10, error: { code: -32603, message: "command failed" } }
+          : { jsonrpc: "2.0", id: 10, result: { stopReason: "end_turn" } };
+        h.incoming.enqueue(done);
+        expect((await h.reader.read()).value).toEqual(done);
+        expect(restore).not.toHaveBeenCalled();
+        const after = permission("after-slash");
         h.incoming.enqueue(after);
-        if (mode === "grok-always") {
-          h.incoming.enqueue(update);
-          expect((await h.reader.read()).value).toEqual(update);
-          expect(h.sent.at(-1)).toMatchObject({
-            id: "after-slash",
-            result: { outcome: { optionId: "once" } },
-          });
-        } else expect((await h.reader.read()).value).toEqual(after);
+        expect((await h.reader.read()).value).toEqual(after);
+        await reply("after-slash");
+        await h.writer.write({
+          jsonrpc: "2.0",
+          id: 11,
+          method: "session/prompt",
+          params: { sessionId, prompt: [{ type: "text", text: "continue" }] },
+        });
+        const next = permission("next-turn");
+        h.incoming.enqueue(next);
+        expect((await h.reader.read()).value).toEqual(next);
+        await reply("next-turn");
+        h.incoming.enqueue({ jsonrpc: "2.0", id: 11, result: { stopReason: "end_turn" } });
+        await h.reader.read();
+        await h.writer.write(mode(12));
+        const pending = permission("pending-mode");
+        h.incoming.enqueue(pending);
+        expect((await h.reader.read()).value).toEqual(pending);
+        await reply("pending-mode");
+        h.incoming.enqueue({ jsonrpc: "2.0", id: 12, result: {} });
+        expect((await h.reader.read()).value).toMatchObject({ id: 12, result: {} });
+        h.incoming.enqueue(permission("confirmed-mode"));
+        h.incoming.enqueue(update);
+        expect((await h.reader.read()).value).toEqual(update);
+        expect(h.sent.at(-1)).toMatchObject({
+          id: "confirmed-mode",
+          result: { outcome: { optionId: "once" } },
+        });
       } finally {
         await h.reader.cancel();
+        await rm(home, { recursive: true, force: true });
       }
     },
   );

@@ -71,7 +71,6 @@ export function adaptPermissionModes(
   const permissions = new Map<string | number, string>();
   const cancelled = new Set<string>();
   const unknownModes = new Set<string>();
-  const modeCommands = new Set<string | number>();
   let controller: ReadableStreamDefaultController<AcpStreamMessage>;
   let closed = false;
   let closing: Promise<void> | undefined;
@@ -185,27 +184,7 @@ export function adaptPermissionModes(
                 }
               } else if (message.id !== null) {
                 const id = message.id;
-                const promptSessionId = prompts.get(id);
                 prompts.delete(id);
-                if (modeCommands.delete(id) && promptSessionId && "result" in message) {
-                  const session = sessions.get(promptSessionId);
-                  if (session) {
-                    session.mode = await restoreMode(session.params.cwd, promptSessionId);
-                    if (closed) return;
-                    unknownModes.delete(promptSessionId);
-                    output.enqueue({
-                      jsonrpc: "2.0",
-                      method: "session/update",
-                      params: {
-                        sessionId: promptSessionId,
-                        update: {
-                          sessionUpdate: "current_mode_update",
-                          currentModeId: session.mode,
-                        },
-                      },
-                    });
-                  }
-                }
                 const change = changes.get(message.id);
                 if (change) {
                   clearTimeout(change.timer);
@@ -339,8 +318,9 @@ export function adaptPermissionModes(
               )
             ) {
               // Native slash commands can change policy without session/set_mode.
+              // Historical events cannot confirm the result of a live mode command.
+              // Resume plugin auto-allow only after an explicit mode is acknowledged.
               unknownModes.add(sessionId);
-              modeCommands.add(message.id);
             }
             prompts.set(message.id, sessionId);
           }

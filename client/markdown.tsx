@@ -112,6 +112,8 @@ export function GrokMarkdown({
             </Text>
           );
         }
+        case "checkbox":
+          return null;
         case "text":
           return token.tokens ? (
             <Text key={index}>{inline(token.tokens)}</Text>

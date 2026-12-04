@@ -53,7 +53,11 @@ function harness() {
   return { incoming, sent, messages, reader, writer, readUntil, emit, compactionUpdate, snapshots };
 }
 
-const prompt = (text: string, id = "prompt-1", sessionId = "native"): AcpStreamMessage => ({
+const prompt = (
+  text: string,
+  id: string | number = "prompt-1",
+  sessionId = "native",
+): AcpStreamMessage => ({
   jsonrpc: "2.0",
   id,
   method: "session/prompt",
@@ -71,6 +75,221 @@ const operationId = (message: AcpStreamMessage) =>
   (message as { params: { operationId: string } }).params.operationId.split(":").slice(-1)[0];
 
 describe("compaction lifecycle", () => {
+  const drain = async (h: ReturnType<typeof harness>) => {
+    h.incoming.enqueue({ jsonrpc: "2.0", id: "barrier", result: {} });
+    await h.readUntil((message) => "id" in message && message.id === "barrier");
+  };
+  const data = (h: ReturnType<typeof harness>) =>
+    h
+      .snapshots()
+      .map(
+        (message) =>
+          (message as { params: { operationId: string; nativeId?: string; status: string } })
+            .params,
+      );
+
+  it.each(["vendor", "standard"] as const)(
+    "publishes %s terminal-only events without inventing a running state",
+    async (format) => {
+      for (const openedOnly of [false, true]) {
+        for (const status of ["completed", "failed", "cancelled"] as const) {
+          const h = harness();
+          try {
+            if (openedOnly) {
+              await h.writer.write({
+                jsonrpc: "2.0",
+                id: "load",
+                method: "session/load",
+                params: { sessionId: "native" },
+              });
+              h.incoming.enqueue({ jsonrpc: "2.0", id: "load", result: {} });
+              await h.readUntil((message) => "id" in message && message.id === "load");
+            } else await h.writer.write(prompt("Normal request"));
+            const terminal = () =>
+              format === "vendor"
+                ? h.emit({ sessionUpdate: `auto_compact_${status}`, compactionId: "terminal-only" })
+                : h.compactionUpdate("native", {
+                    sessionUpdate: "compaction_update",
+                    compactionId: "terminal-only",
+                    status,
+                  });
+            terminal();
+            terminal();
+            await drain(h);
+            expect(data(h)).toEqual([
+              expect.objectContaining({ nativeId: "terminal-only", status }),
+            ]);
+          } finally {
+            await h.writer.close();
+          }
+        }
+      }
+    },
+  );
+
+  it("publishes idless terminal-only vendor events", async () => {
+    const h = harness();
+    try {
+      await h.writer.write(prompt("Normal request"));
+      h.emit({ sessionUpdate: "auto_compact_completed" });
+      await drain(h);
+      expect(data(h)).toEqual([expect.objectContaining({ status: "completed" })]);
+    } finally {
+      await h.writer.close();
+    }
+  });
+
+  it.each(["vendor", "standard"] as const)(
+    "keeps a new %s native ID separate from a completed idless operation",
+    async (format) => {
+      const h = harness();
+      try {
+        await h.writer.write(prompt("Normal request"));
+        h.emit({ sessionUpdate: "auto_compact_started" });
+        h.emit({ sessionUpdate: "auto_compact_completed" });
+        await drain(h);
+        const first = data(h).at(-1)!;
+        if (format === "vendor")
+          h.emit({ sessionUpdate: "auto_compact_started", compactionId: "next" });
+        else
+          h.compactionUpdate("native", {
+            sessionUpdate: "compaction_update",
+            compactionId: "next",
+            status: "in_progress",
+          });
+        await drain(h);
+        expect(data(h).at(-1)).toMatchObject({ nativeId: "next", status: "running" });
+        expect(data(h).at(-1)!.operationId).not.toBe(first.operationId);
+        expect(data(h).filter((value) => value.operationId === first.operationId)).toEqual([
+          expect.objectContaining({ status: "running" }),
+          first,
+        ]);
+      } finally {
+        await h.writer.close();
+      }
+    },
+  );
+
+  it.each([false, true])(
+    "isolates stale prompt responses when newer responds first: %s",
+    async (newerFirst) => {
+      const h = harness();
+      try {
+        await h.writer.write(prompt("/compact", "older"));
+        await h.writer.write(prompt("Normal request", "newer"));
+        h.emit({ sessionUpdate: "auto_compact_started", compactionId: "cycle-1" });
+        h.emit({ sessionUpdate: "auto_compact_completed", compactionId: "cycle-1" });
+        h.emit({ sessionUpdate: "auto_compact_started", compactionId: "cycle-2" });
+        await drain(h);
+        const current = data(h).at(-1)!;
+        if (newerFirst) {
+          h.incoming.enqueue({ jsonrpc: "2.0", id: "newer", result: { stopReason: "end_turn" } });
+          await drain(h);
+        }
+        h.incoming.enqueue({ jsonrpc: "2.0", id: "older", result: { stopReason: "cancelled" } });
+        await drain(h);
+        expect(
+          data(h)
+            .filter((value) => value.operationId === current.operationId)
+            .at(-1),
+        ).toMatchObject({ status: newerFirst ? "unknown" : "running" });
+        expect(
+          data(h)
+            .filter((value) => value.operationId.endsWith(":older"))
+            .at(-1),
+        ).toMatchObject({ status: "cancelled" });
+        if (!newerFirst) {
+          h.incoming.enqueue({ jsonrpc: "2.0", id: "newer", result: { stopReason: "end_turn" } });
+          await drain(h);
+          expect(data(h).at(-1)).toMatchObject({
+            operationId: current.operationId,
+            status: "unknown",
+          });
+        }
+      } finally {
+        await h.writer.close();
+      }
+    },
+  );
+
+  it("keeps prompt ownership scoped to its session", async () => {
+    const h = harness();
+    try {
+      await h.writer.write(prompt("Normal request", "parent"));
+      h.emit({ sessionUpdate: "auto_compact_started", compactionId: "one" });
+      h.emit({ sessionUpdate: "auto_compact_completed", compactionId: "one" });
+      h.emit({ sessionUpdate: "auto_compact_started", compactionId: "two" });
+      await h.writer.write(prompt("Normal request", "other", "other-session"));
+      h.incoming.enqueue({ jsonrpc: "2.0", id: "parent", result: { stopReason: "end_turn" } });
+      await drain(h);
+      expect(data(h).at(-1)).toMatchObject({ nativeId: "two", status: "unknown" });
+    } finally {
+      await h.writer.close();
+    }
+  });
+
+  it("keeps a delayed old native start from reclaiming current ownership", async () => {
+    const h = harness();
+    try {
+      await h.writer.write(prompt("/compact", "older"));
+      h.emit({ sessionUpdate: "auto_compact_started", compactionId: "old-native" });
+      await drain(h);
+      await h.writer.write(prompt("/compact", "newer"));
+      h.emit({ sessionUpdate: "auto_compact_started", compactionId: "new-native" });
+      h.emit({ sessionUpdate: "auto_compact_started", compactionId: "old-native" });
+      h.emit({ sessionUpdate: "auto_compact_completed" });
+      await drain(h);
+      expect(data(h).at(-1)).toMatchObject({ nativeId: "new-native", status: "completed" });
+      expect(
+        data(h)
+          .filter((value) => value.nativeId === "old-native")
+          .at(-1),
+      ).toMatchObject({ status: "unknown" });
+    } finally {
+      await h.writer.close();
+    }
+  });
+
+  it("separates numeric and string RPC identities while preserving wire IDs", async () => {
+    const h = harness();
+    try {
+      await h.writer.write(prompt("/compact", 1));
+      await h.writer.write(prompt("/compact", "1"));
+      await drain(h);
+      const running = data(h).filter((value) => value.status === "running");
+      expect(new Set(running.map((value) => value.operationId)).size).toBe(2);
+      h.incoming.enqueue({ jsonrpc: "2.0", id: 1, result: { stopReason: "cancelled" } });
+      await drain(h);
+      expect(
+        data(h)
+          .filter((value) => value.operationId === running[1].operationId)
+          .at(-1),
+      ).toMatchObject({ status: "running" });
+      expect(h.sent.map((message) => "id" in message && message.id)).toEqual([1, "1"]);
+    } finally {
+      await h.writer.close();
+    }
+  });
+
+  it("separates anonymous native counters from native IDs with the same text", async () => {
+    const h = harness();
+    try {
+      await h.writer.write(prompt("Normal request"));
+      h.emit({ sessionUpdate: "auto_compact_started" });
+      h.emit({ sessionUpdate: "auto_compact_completed" });
+      h.emit({ sessionUpdate: "auto_compact_started" });
+      h.emit({ sessionUpdate: "auto_compact_completed" });
+      h.emit({ sessionUpdate: "auto_compact_started", compactionId: "1" });
+      await drain(h);
+      const running = data(h).filter((value) => value.status === "running");
+      expect(running).toHaveLength(3);
+      expect(new Set(running.map((value) => value.operationId)).size).toBe(3);
+      expect(running.at(-1)).toMatchObject({ nativeId: "1" });
+    } finally {
+      await h.writer.close();
+    }
+  });
+
   it("publishes manual active state, keeps one operation ID through native start/completion, and preserves RPC traffic", async () => {
     const h = harness();
     try {
@@ -104,7 +323,7 @@ describe("compaction lifecycle", () => {
       });
       expect(h.snapshots().map(operationId)).toEqual(["prompt-1", "prompt-1", "prompt-1"]);
       expect((first as { params: { operationId: string } }).params.operationId).toMatch(
-        /^[0-9a-f-]+:prompt-1$/,
+        /^[0-9a-f-]+:string:prompt-1$/,
       );
     } finally {
       await h.writer.close();

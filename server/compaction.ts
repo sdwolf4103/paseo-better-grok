@@ -21,7 +21,12 @@ const promptParams = z.object({
   prompt: z.array(z.object({ type: z.string(), text: z.string().optional() }).passthrough()),
 });
 type Row = Compaction;
-type PendingPrompt = { sessionId: string; operationId: string; manual: boolean };
+type PendingPrompt = {
+  sessionId: string;
+  operationId: string;
+  manual: boolean;
+  superseded: boolean;
+};
 
 export const compactionPresentation: AcpTransformer = {
   notification(notification, context) {
@@ -68,6 +73,8 @@ export function adaptCompaction(source: AcpStream): AcpStream {
   let stopping: Promise<void> | undefined;
   const epoch = randomUUID();
   let nextNativeOperation = 0;
+  const nativeOperationId = (nativeId?: string) =>
+    `native:${epoch}:${nativeId === undefined ? `anonymous:${++nextNativeOperation}` : `id:${nativeId}`}`;
   const row = (sessionId: string, operationId: string) => rows.get(sessionId)?.get(operationId);
   const publish = (sessionId: string, operationId: string) => {
     const value = row(sessionId, operationId);
@@ -117,8 +124,7 @@ export function adaptCompaction(source: AcpStream): AcpStream {
     if (previous) {
       if (previous.nativeId && nativeId && previous.nativeId !== nativeId) return;
       if (previous.status === "running") setNativeId(sessionId, operationId, nativeId);
-      else if (previous.status === "unknown") {
-        active.set(sessionId, operationId);
+      else if (previous.status === "unknown" && active.get(sessionId) === operationId) {
         save(sessionId, {
           ...previous,
           ...(nativeId ? { nativeId } : {}),
@@ -132,21 +138,35 @@ export function adaptCompaction(source: AcpStream): AcpStream {
     save(sessionId, { operationId, ...(nativeId ? { nativeId } : {}), status: "running" });
   };
   const findOperation = (sessionId: string, nativeId?: string) => {
-    if (nativeId) {
+    if (nativeId !== undefined) {
       for (const value of rows.get(sessionId)?.values() ?? [])
         if (value.nativeId === nativeId) return value.operationId;
-      const current = active.get(sessionId);
-      if (current && !row(sessionId, current)?.nativeId) {
-        setNativeId(sessionId, current, nativeId);
-        return current;
-      }
-      return undefined;
     }
-    return active.get(sessionId);
+    const current = active.get(sessionId);
+    const previous = current ? row(sessionId, current) : undefined;
+    if (
+      previous &&
+      (previous.status === "completed" ||
+        previous.status === "failed" ||
+        previous.status === "cancelled")
+    )
+      return nativeId === undefined ? current : undefined;
+    if (
+      nativeId !== undefined &&
+      previous?.nativeId !== undefined &&
+      previous.nativeId !== nativeId
+    )
+      return undefined;
+    return current;
   };
   const finish = (sessionId: string, status: Row["status"], nativeId?: string) => {
-    const operationId = findOperation(sessionId, nativeId);
-    if (operationId) setStatus(sessionId, operationId, status, true);
+    const operationId = findOperation(sessionId, nativeId) ?? nativeOperationId(nativeId);
+    if (!row(sessionId, operationId)) {
+      save(sessionId, { operationId, ...(nativeId !== undefined ? { nativeId } : {}), status });
+    } else {
+      setNativeId(sessionId, operationId, nativeId);
+      setStatus(sessionId, operationId, status, true);
+    }
   };
   const isReplay = (params: Record<string, unknown>, update: Record<string, unknown>) => {
     const replayMeta = z.object({ isReplay: z.boolean().optional() });
@@ -176,20 +196,16 @@ export function adaptCompaction(source: AcpStream): AcpStream {
     const nativeId = validNativeId(update);
     if (isReplay(parsed.data as Record<string, unknown>, update)) return true;
     if (update.sessionUpdate === "auto_compact_started") {
-      let operationId = nativeId ? findOperation(sessionId, nativeId) : undefined;
-      if (!operationId) {
-        const current = active.get(sessionId);
-        const currentRow = current ? row(sessionId, current) : undefined;
-        if (currentRow && ["completed", "failed", "cancelled"].includes(currentRow.status)) {
-          operationId = undefined;
-        } else {
-          operationId =
-            current && (!currentRow?.nativeId || currentRow.nativeId === nativeId)
-              ? current
-              : undefined;
-        }
-      }
-      if (!operationId) operationId = `native:${epoch}:${nativeId ?? ++nextNativeOperation}`;
+      const matched = findOperation(sessionId, nativeId);
+      const previous = matched ? row(sessionId, matched) : undefined;
+      const operationId =
+        matched &&
+        (nativeId !== undefined ||
+          !previous ||
+          previous.status === "running" ||
+          previous.status === "unknown")
+          ? matched
+          : nativeOperationId(nativeId);
       begin(sessionId, operationId, nativeId);
       return true;
     }
@@ -239,15 +255,7 @@ export function adaptCompaction(source: AcpStream): AcpStream {
       return true;
     }
     if (lifecycle.data.status === "in_progress") {
-      let operationId = findOperation(sessionId, nativeId);
-      if (!operationId) {
-        const current = active.get(sessionId);
-        const currentRow = current ? row(sessionId, current) : undefined;
-        operationId =
-          current && (!currentRow?.nativeId || currentRow.nativeId === nativeId)
-            ? current
-            : `native:${epoch}:${nativeId}`;
-      }
+      const operationId = findOperation(sessionId, nativeId) ?? nativeOperationId(nativeId);
       begin(sessionId, operationId, nativeId);
       return true;
     }
@@ -324,7 +332,11 @@ export function adaptCompaction(source: AcpStream): AcpStream {
                         : "unknown";
                   setStatus(pending.sessionId, pending.operationId, status, true);
                   const activeOperationId = active.get(pending.sessionId);
-                  if (activeOperationId && activeOperationId !== pending.operationId)
+                  if (
+                    !pending.superseded &&
+                    activeOperationId &&
+                    activeOperationId !== pending.operationId
+                  )
                     setStatus(
                       pending.sessionId,
                       activeOperationId,
@@ -358,18 +370,20 @@ export function adaptCompaction(source: AcpStream): AcpStream {
             if (params.success) {
               const { sessionId } = params.data;
               knownSessions.add(sessionId);
-              const operationId = `${epoch}:${String(message.id)}`;
+              const operationId = `${epoch}:${typeof message.id}:${String(message.id)}`;
               const text = params.data.prompt
                 .filter((block) => block.type === "text")
                 .map((block) => block.text ?? "")
                 .join("\n");
               const manual = /^\/compact(?:\s|$)/.test(text.trimStart());
+              for (const pending of prompts.values())
+                if (pending.sessionId === sessionId) pending.superseded = true;
               if (manual) begin(sessionId, operationId);
               else {
                 setUnknownActive(sessionId);
                 active.set(sessionId, operationId);
               }
-              prompts.set(message.id, { sessionId, operationId, manual });
+              prompts.set(message.id, { sessionId, operationId, manual, superseded: false });
             }
           }
         }

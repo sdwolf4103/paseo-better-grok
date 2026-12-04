@@ -6,6 +6,7 @@ import type { ProviderLaunch } from "@getpaseo/plugin/server/provider";
 import { adaptCompaction } from "./compaction.js";
 import { adaptActivities } from "./activity.js";
 import { filterSyntheticNotifications } from "./notifications.js";
+import { adaptUsage } from "./usage.js";
 import { adaptPlanRequests } from "./plan-transport.js";
 import { adaptQuestionRequests } from "./question-transport.js";
 import { adaptPermissionModes } from "./permission-modes.js";
@@ -30,8 +31,10 @@ export async function connectGrok(launch: ProviderLaunch, bridge?: PlanReviewBri
       clearTimeout(timer);
     }
   };
-  const source = filterSyntheticNotifications(
-    ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)),
+  const source = adaptUsage(
+    filterSyntheticNotifications(
+      ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)),
+    ),
   );
   return adaptCompaction(
     adaptActivities(

@@ -1,5 +1,46 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const { copyText, toast } = vi.hoisted(() => ({
+  copyText: vi.fn(),
+  toast: { show: vi.fn(), error: vi.fn() },
+}));
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  useMemo: (factory: () => unknown) => factory(),
+}));
+vi.mock("react-native", () => ({
+  Linking: { openURL: vi.fn() },
+  Platform: { OS: "ios" },
+  Pressable: "Pressable",
+  Text: "Text",
+  View: "View",
+  processColor: () => 0,
+}));
+vi.mock("@getpaseo/plugin/client/ui", () => ({
+  Markdown: "Markdown",
+  copyText,
+  useToast: () => toast,
+}));
+import { GrokMarkdown, GrokMessage } from "./markdown.js";
 import { hostMarkdown, markdownLink, markdownText, markdownTokens } from "./markdown-model.js";
+
+const theme = {
+  colors: {
+    foreground: "#000000",
+    foregroundMuted: "#666666",
+    border: "#cccccc",
+  },
+} as never;
+const findTestId = (element: unknown, testID: string): Record<string, unknown> | undefined => {
+  if (!element || typeof element !== "object") return undefined;
+  const node = element as { props?: Record<string, unknown> };
+  if (node.props?.testID === testID) return node.props;
+  const children = node.props?.children;
+  for (const child of Array.isArray(children) ? children : [children]) {
+    const found = findTestId(child, testID);
+    if (found) return found;
+  }
+};
 
 describe("cross-platform Grok Markdown", () => {
   it("parses headings, nested emphasis, code, entities and reference links", () => {
@@ -61,6 +102,41 @@ describe("cross-platform Grok Markdown", () => {
     ])
       expect(hostMarkdown(markdownTokens(source)[0]), source).toBe(false);
   });
+  it("keeps copy action on reply renderer only and uses compact touch sizing with retry feedback", async () => {
+    const markdown = GrokMarkdown({ text: "Activity detail", theme });
+    expect(findTestId(markdown, "grok-copy-reply")).toBeUndefined();
+
+    const reply = GrokMessage({
+      item: {
+        type: "plugin",
+        kind: "message",
+        version: 1,
+        data: { text: "# Answer\n\n**raw Markdown**", elapsed: "5.0s" },
+      },
+      theme,
+      layout: { compact: true, platform: "ios" },
+      agentId: "agent",
+      host: { id: "host", label: "Host" },
+    });
+    expect(findTestId(reply, "grok-reply-elapsed")).toMatchObject({
+      accessibilityLabel: "Elapsed 5.0s",
+      children: "5.0s",
+    });
+    const button = findTestId(reply, "grok-copy-reply")!;
+    expect(button).toMatchObject({
+      accessibilityRole: "button",
+      accessibilityLabel: "Copy reply Markdown",
+      style: expect.objectContaining({ minHeight: 44, minWidth: 44 }),
+    });
+    copyText.mockRejectedValueOnce(new Error("denied")).mockResolvedValueOnce(undefined);
+    await (button.onPress as () => void)();
+    expect(copyText).toHaveBeenNthCalledWith(1, "# Answer\n\n**raw Markdown**");
+    expect(toast.error).toHaveBeenCalledWith("Unable to copy reply Markdown. Try again.");
+    await (button.onPress as () => void)();
+    expect(copyText).toHaveBeenCalledTimes(2);
+    expect(toast.show).toHaveBeenCalledWith("Reply Markdown copied.", { variant: "success" });
+  });
+
   it("only activates safe HTTP(S) and email links", () => {
     for (const value of [
       "javascript:alert(1)",

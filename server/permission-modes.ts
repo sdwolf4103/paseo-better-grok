@@ -223,10 +223,6 @@ export function adaptPermissionModes(
               reject(message.id, "Wait for the approval mode change to finish.");
               return;
             }
-            if (session.mode === modeId) {
-              controller.enqueue({ jsonrpc: "2.0", id: message.id, result: {} });
-              return;
-            }
             if (busy(sessionId)) {
               reject(message.id, "Finish or stop the current turn before switching approval mode.");
               return;

@@ -3,6 +3,7 @@ import { Readable, Writable } from "node:stream";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
 import { spawnProcess, terminateProcess } from "@getpaseo/plugin/server";
 import type { ProviderLaunch } from "@getpaseo/plugin/server/provider";
+import { adaptCompaction } from "./compaction.js";
 import { adaptActivities } from "./activity.js";
 import { filterSyntheticNotifications } from "./notifications.js";
 import { adaptUsage } from "./usage.js";
@@ -35,21 +36,24 @@ export async function connectGrok(launch: ProviderLaunch, bridge?: PlanReviewBri
       ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)),
     ),
   );
-  return adaptActivities(
-    adaptPermissionModes(
-      adaptPlanRequests(
-        adaptQuestionRequests(source),
-        async () => {
-          child.stdin.end();
-          if (child.exitCode === null && child.signalCode === null)
-            await terminateProcess(child, "SIGTERM");
-          if (await waitForClose(1000)) return;
-          await terminateProcess(child);
-          if (!(await waitForClose(2000))) throw new Error("Grok did not close after termination");
-        },
-        bridge,
+  return adaptCompaction(
+    adaptActivities(
+      adaptPermissionModes(
+        adaptPlanRequests(
+          adaptQuestionRequests(source),
+          async () => {
+            child.stdin.end();
+            if (child.exitCode === null && child.signalCode === null)
+              await terminateProcess(child, "SIGTERM");
+            if (await waitForClose(1000)) return;
+            await terminateProcess(child);
+            if (!(await waitForClose(2000)))
+              throw new Error("Grok did not close after termination");
+          },
+          bridge,
+        ),
+        (cwd, sessionId) => readSessionMode(cwd, sessionId, launch.env),
       ),
-      (cwd, sessionId) => readSessionMode(cwd, sessionId, launch.env),
     ),
   );
 }

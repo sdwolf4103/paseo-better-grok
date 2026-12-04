@@ -9,6 +9,8 @@ import { planReviewSchema } from "./shared/plan-review.js";
 import { compactTool, hiddenPlanUpdate, toolRowSchema } from "./shared/tool-display.js";
 import { CompactToolRow } from "./client/tool-row.js";
 import { GrokMessage, messageSchema } from "./client/markdown.js";
+import { CompactionRow } from "./client/compaction.js";
+import { compactionSchema } from "./shared/compaction.js";
 
 export default function contribute(client: PluginClientContext) {
   client.addTimelineTransformer({
@@ -25,6 +27,12 @@ export default function contribute(client: PluginClientContext) {
     version: 1,
     schema: toolRowSchema,
     Component: CompactToolRow,
+  });
+  client.addTimelineRenderer({
+    kind: "compaction",
+    version: 1,
+    schema: compactionSchema,
+    Component: CompactionRow,
   });
   client.addTimelineRenderer({
     kind: "message",

@@ -25,6 +25,7 @@ vi.mock("./activity.js", () => ({
 vi.mock("./tasks.js", () => ({ registerTaskPills: () => async () => {}, TaskHistory: () => null }));
 vi.mock("./plan-review.js", () => ({ PlanReviewCard: vi.fn(() => null) }));
 vi.mock("./tool-row.js", () => ({ CompactToolRow: vi.fn(() => null) }));
+vi.mock("./compaction.js", () => ({ CompactionRow: vi.fn(() => null) }));
 vi.mock("./markdown.js", () => ({ GrokMessage: vi.fn(() => null), messageSchema: {} }));
 
 import contribute from "../index.client.js";
@@ -194,6 +195,7 @@ describe("Grok activity composer pills", () => {
     await settle();
     expect(h.client.addTimelineRenderer.mock.calls.map(([renderer]) => renderer.kind)).toEqual([
       "tool-result",
+      "compaction",
       "message",
       "plan-review",
       "activities",

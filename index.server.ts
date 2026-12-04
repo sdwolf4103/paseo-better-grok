@@ -3,6 +3,7 @@ import { runAcpProvider } from "@getpaseo/plugin/server/acp";
 import { connectGrok } from "./server/grok.js";
 import { withActivityMetadata } from "./server/activity-metadata.js";
 import { activityPresentation } from "./server/activity.js";
+import { compactionPresentation } from "./server/compaction.js";
 import { permissionModePresentation } from "./server/permission-modes.js";
 import { withPlanReviews, type PlanReviewBridge } from "./server/plan-review.js";
 import { withSubagentRows } from "./server/subagent-rows.js";
@@ -19,6 +20,7 @@ const identity = {
   transformers: [
     permissionModePresentation,
     activityPresentation,
+    compactionPresentation,
     todoPresentation,
     toolPresentation,
   ],

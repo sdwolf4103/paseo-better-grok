@@ -1,13 +1,21 @@
 import { useMemo, type ReactNode } from "react";
-import { Linking, Platform, Text, View, processColor, type TextStyle } from "react-native";
+import {
+  Linking,
+  Platform,
+  Pressable,
+  Text,
+  View,
+  processColor,
+  type TextStyle,
+} from "react-native";
 import type { PluginHostProps, PluginTimelineItemProps } from "@getpaseo/plugin/client";
-import { Markdown, useToast } from "@getpaseo/plugin/client/ui";
+import { Markdown, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import type { MarkedToken, Token } from "marked";
 import { z } from "zod";
 import { markdownLinkProps, GrokMarkdownStyle } from "./web.js";
 import { hostMarkdown, markdownLink, markdownText, markdownTokens } from "./markdown-model.js";
 
-export const messageSchema = z.object({ text: z.string() });
+export const messageSchema = z.object({ text: z.string(), elapsed: z.string().optional() });
 
 export function GrokMarkdown({
   text,
@@ -202,6 +210,53 @@ export function GrokMarkdown({
 export function GrokMessage({
   item,
   theme,
+  layout,
 }: PluginTimelineItemProps<z.infer<typeof messageSchema>>) {
-  return <GrokMarkdown text={item.data.text} theme={theme} />;
+  const toast = useToast();
+  return (
+    <View style={{ minWidth: 0 }}>
+      <GrokMarkdown text={item.data.text} theme={theme} />
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          marginTop: layout.compact ? 4 : 2,
+        }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Copy reply Markdown"
+          testID="grok-copy-reply"
+          onPress={() => {
+            void copyText(item.data.text).then(
+              () => toast.show("Reply Markdown copied.", { variant: "success" }),
+              () => toast.error("Unable to copy reply Markdown. Try again."),
+            );
+          }}
+          style={{
+            alignSelf: "flex-start",
+            justifyContent: "center",
+            minHeight: layout.compact ? 44 : 28,
+            minWidth: layout.compact ? 44 : 24,
+            paddingHorizontal: layout.compact ? 8 : 6,
+            borderRadius: 4,
+          }}
+        >
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: layout.compact ? 12 : 11 }}>
+            Copy reply
+          </Text>
+        </Pressable>
+        {item.data.elapsed ? (
+          <Text
+            accessibilityLabel={`Elapsed ${item.data.elapsed}`}
+            testID="grok-reply-elapsed"
+            style={{ color: theme.colors.foregroundMuted, fontSize: layout.compact ? 12 : 11 }}
+          >
+            {item.data.elapsed}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
 }

@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "test": "vitest run server/plan-review.test.ts server/plan-transport.test.ts server/question-transport.test.ts server/grok.test.ts server/usage.test.ts server/permission-modes.test.ts server/activity.test.ts server/activity-metadata.test.ts server/todo-window.test.ts server/tasks.test.ts server/subagent-rows.test.ts server/tool-presentation.test.ts server/thinking.test.ts server/markdown.test.ts server/notifications.test.ts client/activity-pills.test.ts client/tool-row.test.ts client/tasks.test.ts client/markdown.test.ts --bail=1",
+    "test": "vitest run server/plan-review.test.ts server/plan-transport.test.ts server/question-transport.test.ts server/grok.test.ts server/usage.test.ts server/permission-modes.test.ts server/activity.test.ts server/activity-metadata.test.ts server/todo-window.test.ts server/tasks.test.ts server/subagent-rows.test.ts server/tool-presentation.test.ts server/thinking.test.ts server/markdown.test.ts server/turn-metrics.test.ts server/notifications.test.ts client/activity-pills.test.ts client/tool-row.test.ts client/tasks.test.ts client/markdown.test.ts --bail=1",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint index.server.ts index.client.tsx server client shared",
     "format": "oxfmt --write .",

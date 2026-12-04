@@ -66,6 +66,214 @@ const update: AcpStreamMessage = {
   },
 };
 
+const toolPermission = (
+  id: string | number = "tool-permission",
+  params: Record<string, unknown> = {},
+): AcpStreamMessage => ({
+  jsonrpc: "2.0",
+  id,
+  method: "session/request_permission",
+  params: {
+    sessionId: "native",
+    toolCall: { toolCallId: `call-${typeof id}-${id}`, rawInput: { command: "read-only loop" } },
+    options: [
+      { optionId: "always", name: "Remember", kind: "allow_always" },
+      { optionId: "once", name: "Allow", kind: "allow_once" },
+      { optionId: "deny", name: "Reject", kind: "reject_once" },
+    ],
+    ...params,
+  },
+});
+async function selectAlways(h: ReturnType<typeof harness>) {
+  await opened(h);
+  await h.writer.write(setMode("grok-always"));
+  h.incoming.enqueue({ jsonrpc: "2.0", id: 2, result: {} });
+  await h.reader.read();
+}
+
+describe("native pager Always approval flow", () => {
+  it("answers repeated native requests with the advertised AllowOnce and keeps typed IDs", async () => {
+    const h = harness();
+    try {
+      await selectAlways(h);
+      for (const id of [42, "42"]) {
+        h.incoming.enqueue(
+          toolPermission(id, { _meta: { hookAsk: { reason: "Ask" }, kind: "sensitive" } }),
+        );
+        h.incoming.enqueue(update);
+        expect((await h.reader.read()).value).toEqual(update);
+        expect(h.sent.at(-1)).toEqual({
+          jsonrpc: "2.0",
+          id,
+          result: { outcome: { outcome: "selected", optionId: "once" } },
+        });
+      }
+      expect(h.sent.filter((message) => "result" in message)).toHaveLength(2);
+    } finally {
+      await h.reader.cancel();
+    }
+  });
+
+  it.each(["grok-ask", "grok-auto"])("keeps %s permissions manual", async (mode) => {
+    const h = harness();
+    try {
+      await opened(h);
+      if (mode !== "grok-ask") {
+        await h.writer.write(setMode(mode));
+        h.incoming.enqueue({ jsonrpc: "2.0", id: 2, result: {} });
+        await h.reader.read();
+      }
+      const request = toolPermission();
+      const before = h.sent.length;
+      h.incoming.enqueue(request);
+      expect((await h.reader.read()).value).toEqual(request);
+      expect(h.sent).toHaveLength(before);
+    } finally {
+      await h.reader.cancel();
+    }
+  });
+
+  it.each([
+    { sessionId: "unknown" },
+    { toolCall: { toolCallId: "grok-plan:manual" } },
+    { toolCall: {} },
+    { options: [] },
+    { options: [{ optionId: "persistent", kind: "allow_always" }] },
+    { options: [{ optionId: "deny", kind: "reject_once" }] },
+    { options: [{ optionId: "", kind: "allow_once" }] },
+    { options: [{ optionId: "once", kind: "unknown" }] },
+    {
+      options: [
+        { optionId: "same", kind: "allow_once" },
+        { optionId: "same", kind: "reject_once" },
+      ],
+    },
+  ])("preserves manual review for ambiguous or non-native requests (%j)", async (params) => {
+    const h = harness();
+    try {
+      await selectAlways(h);
+      const request = toolPermission("permission", params);
+      const before = h.sent.length;
+      h.incoming.enqueue(request);
+      expect((await h.reader.read()).value).toEqual(request);
+      expect(h.sent).toHaveLength(before);
+    } finally {
+      await h.reader.cancel();
+    }
+  });
+
+  it("stops automatic replies during an unacknowledged switch and after Ask is restored", async () => {
+    const h = harness();
+    try {
+      await selectAlways(h);
+      await h.writer.write(setMode("grok-ask", 3));
+      for (const id of ["during", "after"]) {
+        const request = toolPermission(id);
+        const before = h.sent.length;
+        h.incoming.enqueue(request);
+        expect((await h.reader.read()).value).toEqual(request);
+        expect(h.sent).toHaveLength(before);
+        if (id === "during") {
+          h.incoming.enqueue({ jsonrpc: "2.0", id: 3, result: {} });
+          await h.reader.read();
+        }
+      }
+    } finally {
+      await h.reader.cancel();
+    }
+  });
+
+  it("keeps a cancelled turn manual and resumes Always only for the next prompt", async () => {
+    const h = harness();
+    try {
+      await selectAlways(h);
+      await h.writer.write({
+        jsonrpc: "2.0",
+        method: "session/cancel",
+        params: { sessionId: "native" },
+      });
+      const late = toolPermission("late");
+      h.incoming.enqueue(late);
+      expect((await h.reader.read()).value).toEqual(late);
+      expect(h.sent.at(-1)).toMatchObject({ method: "session/cancel" });
+      await h.writer.write({
+        jsonrpc: "2.0",
+        id: 10,
+        method: "session/prompt",
+        params: { sessionId: "native", prompt: [] },
+      });
+      h.incoming.enqueue(toolPermission("next"));
+      h.incoming.enqueue(update);
+      expect((await h.reader.read()).value).toEqual(update);
+      expect(h.sent.at(-1)).toMatchObject({
+        id: "next",
+        result: { outcome: { optionId: "once" } },
+      });
+    } finally {
+      await h.reader.cancel();
+    }
+  });
+
+  it.each(["grok-ask", "grok-always"] as const)(
+    "suspends Always during native slash commands and restores the observed %s state",
+    async (mode) => {
+      let finish!: (mode: "grok-ask" | "grok-always") => void;
+      const restore = vi.fn(
+        () =>
+          new Promise<"grok-ask" | "grok-always">((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const h = harness(restore);
+      try {
+        await selectAlways(h);
+        await h.writer.write({
+          jsonrpc: "2.0",
+          id: 10,
+          method: "session/prompt",
+          params: { sessionId: "native", prompt: [{ type: "text", text: "/always-approve off" }] },
+        });
+        const request = toolPermission("during-slash");
+        h.incoming.enqueue(request);
+        expect((await h.reader.read()).value).toEqual(request);
+        h.incoming.enqueue({ jsonrpc: "2.0", id: 10, result: { stopReason: "end_turn" } });
+        await vi.waitFor(() => expect(restore).toHaveBeenCalledWith("/workspace", "native"));
+        finish(mode);
+        expect((await h.reader.read()).value).toMatchObject({
+          params: { update: { sessionUpdate: "current_mode_update", currentModeId: mode } },
+        });
+        expect((await h.reader.read()).value).toMatchObject({
+          id: 10,
+          result: { stopReason: "end_turn" },
+        });
+        const after = toolPermission("after-slash");
+        h.incoming.enqueue(after);
+        if (mode === "grok-always") {
+          h.incoming.enqueue(update);
+          expect((await h.reader.read()).value).toEqual(update);
+          expect(h.sent.at(-1)).toMatchObject({
+            id: "after-slash",
+            result: { outcome: { optionId: "once" } },
+          });
+        } else expect((await h.reader.read()).value).toEqual(after);
+      } finally {
+        await h.reader.cancel();
+      }
+    },
+  );
+
+  it("keeps the connection closed when a queued permission arrives after cancellation", async () => {
+    const h = harness();
+    await selectAlways(h);
+    await h.reader.cancel();
+    const before = h.sent.length;
+    expect(() => h.incoming.enqueue(toolPermission())).toThrow();
+    await Promise.resolve();
+    expect(h.sent).toHaveLength(before);
+    await expect(h.writer.write(setMode("grok-always", 9))).rejects.toThrow("closed");
+  });
+});
+
 describe("Grok native approval modes", () => {
   it("opens safely with Ask and preserves unrelated metadata and config", async () => {
     const h = harness();
@@ -111,6 +319,116 @@ describe("Grok native approval modes", () => {
       h.incoming.enqueue(update);
       expect((await h.reader.read()).value).toEqual(update);
       await h.reader.cancel();
+    },
+  );
+
+  it.each(permissionModes.map(({ id }) => id))(
+    "reapplies cached %s while idle and waits for native acknowledgement without replaying history",
+    async (mode) => {
+      const h = harness();
+      try {
+        await opened(h);
+        if (mode !== "grok-ask") {
+          await h.writer.write(setMode(mode));
+          h.incoming.enqueue({ jsonrpc: "2.0", id: 2, result: {} });
+          await h.reader.read();
+        }
+        const before = h.sent.length;
+        await h.writer.write(setMode(mode, 3));
+        expect(h.sent.slice(before)).toEqual([
+          ...(mode === "grok-ask"
+            ? [
+                {
+                  jsonrpc: "2.0",
+                  method: "_x.ai/yolo_mode_changed",
+                  params: {
+                    sessionId: "native",
+                    yolo_mode: false,
+                    auto_mode: false,
+                    permission_mode: "ask",
+                  },
+                },
+              ]
+            : []),
+          {
+            jsonrpc: "2.0",
+            id: 3,
+            method: "session/load",
+            params: {
+              sessionId: "native",
+              cwd: "/workspace",
+              mcpServers: [],
+              _meta: { autoMode: mode === "grok-auto", yoloMode: mode === "grok-always" },
+            },
+          },
+        ]);
+        h.incoming.enqueue(update);
+        h.incoming.enqueue({ jsonrpc: "2.0", id: 3, result: {} });
+        expect((await h.reader.read()).value).toEqual({ jsonrpc: "2.0", id: 3, result: {} });
+        h.incoming.enqueue(update);
+        expect((await h.reader.read()).value).toEqual(update);
+      } finally {
+        await h.reader.cancel();
+      }
+    },
+  );
+
+  it.each(
+    permissionModes.flatMap(({ id }) =>
+      ["prompt", "permission"].map((blocker) => [id, blocker] as const),
+    ),
+  )(
+    "rejects cached %s while a %s is pending without writing native policy",
+    async (mode, blocker) => {
+      const h = harness();
+      try {
+        await opened(h);
+        if (mode !== "grok-ask") {
+          await h.writer.write(setMode(mode));
+          h.incoming.enqueue({ jsonrpc: "2.0", id: 2, result: {} });
+          await h.reader.read();
+        }
+        const permission: AcpStreamMessage = {
+          jsonrpc: "2.0",
+          id: "permission",
+          method: "session/request_permission",
+          params: { sessionId: "native", toolCall: { toolCallId: "tool" }, options: [] },
+        };
+        if (blocker === "prompt") {
+          await h.writer.write({
+            jsonrpc: "2.0",
+            id: 10,
+            method: "session/prompt",
+            params: { sessionId: "native", prompt: [] },
+          });
+        } else {
+          h.incoming.enqueue(permission);
+          expect((await h.reader.read()).value).toEqual(permission);
+        }
+        const before = h.sent.length;
+        await h.writer.write(setMode(mode, 3));
+        expect((await h.reader.read()).value).toMatchObject({
+          id: 3,
+          error: { message: expect.stringContaining("Finish or stop") },
+        });
+        expect(h.sent).toHaveLength(before);
+        if (blocker === "prompt") {
+          h.incoming.enqueue({ jsonrpc: "2.0", id: 10, result: { stopReason: "end_turn" } });
+          await h.reader.read();
+        } else {
+          await h.writer.write({
+            jsonrpc: "2.0",
+            id: "permission",
+            result: { outcome: { outcome: "cancelled" } },
+          });
+        }
+        await h.writer.write(setMode(mode, 4));
+        expect(h.sent.at(-1)).toMatchObject({ id: 4, method: "session/load" });
+        h.incoming.enqueue({ jsonrpc: "2.0", id: 4, result: {} });
+        expect((await h.reader.read()).value).toEqual({ jsonrpc: "2.0", id: 4, result: {} });
+      } finally {
+        await h.reader.cancel();
+      }
     },
   );
 
@@ -356,8 +674,20 @@ describe("Grok native approval modes", () => {
       result: { modes: { currentModeId: "grok-always" } },
     });
     await h.writer.write(setMode("grok-always"));
+    expect(h.sent).toHaveLength(2);
+    expect(h.sent[1]).toEqual({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "session/load",
+      params: {
+        sessionId: "native",
+        cwd: "/workspace",
+        mcpServers: [],
+        _meta: { yoloMode: true, autoMode: false },
+      },
+    });
+    h.incoming.enqueue({ jsonrpc: "2.0", id: 2, result: {} });
     expect((await h.reader.read()).value).toEqual({ jsonrpc: "2.0", id: 2, result: {} });
-    expect(h.sent).toHaveLength(1);
     await h.reader.cancel();
   });
 
@@ -460,7 +790,9 @@ describe("Grok native approval modes", () => {
                           planContent: "# Test Plan",
                         },
                       });
-                    } else
+                    } else {
+                      if (message.method === "session/set_mode" && expectedMode === "grok-always")
+                        incoming.enqueue(toolPermission("during-plan-mode-reply"));
                       incoming.enqueue({
                         jsonrpc: "2.0",
                         id: message.id,
@@ -471,6 +803,7 @@ describe("Grok native approval modes", () => {
                               ? { sessionId: "native" }
                               : {},
                       });
+                    }
                   } else if ("id" in message && message.id === "plan")
                     incoming.enqueue({
                       jsonrpc: "2.0",
@@ -541,6 +874,20 @@ describe("Grok native approval modes", () => {
               },
             }),
           );
+        const loadCount = () =>
+          sent.filter((message) => "method" in message && message.method === "session/load").length;
+        const beforeLoads = loadCount();
+        const beforeConfigs = events.filter((event) => event.type === "session.config").length;
+        await connection.send({
+          type: "session.configure",
+          requestId: "reapply",
+          sessionId: "boundary",
+          changes: { mode: expectedMode },
+        });
+        await expect.poll(loadCount).toBe(beforeLoads + 1);
+        await expect
+          .poll(() => events.filter((event) => event.type === "session.config").length)
+          .toBe(beforeConfigs + 1);
         await connection.send({
           type: "session.prompt",
           sessionId: "boundary",
@@ -565,6 +912,14 @@ describe("Grok native approval modes", () => {
           },
         });
         await expect.poll(() => events.some((e) => e.type === "session.prompt_result")).toBe(true);
+        if (expectedMode === "grok-always")
+          await expect
+            .poll(() => sent)
+            .toContainEqual({
+              jsonrpc: "2.0",
+              id: "during-plan-mode-reply",
+              result: { outcome: { outcome: "selected", optionId: "once" } },
+            });
         expect(sent).toContainEqual(
           expect.objectContaining({
             method: "session/set_mode",

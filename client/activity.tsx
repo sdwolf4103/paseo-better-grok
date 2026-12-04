@@ -187,10 +187,8 @@ export function ActivityList(props: PluginHostProps & { data: Activities; error?
     <View
       style={{
         gap: 8,
-        padding: 12,
         maxWidth: 640,
         width: "100%",
-        backgroundColor: theme.colors.surface0,
       }}
     >
       {error ? <Text style={{ color: theme.colors.foreground }}>{error}</Text> : null}
@@ -208,25 +206,21 @@ export function activityPopover(store: ActivityStore) {
   return function ActivityPopover(props: PluginButtonContentProps) {
     const data = useSyncExternalStore(store.subscribe, store.get, store.get);
     return (
-      <View style={{ width: props.layout.compact ? "100%" : 480, maxWidth: "100%" }}>
+      <View
+        style={{
+          width: props.layout.compact ? "100%" : 480,
+          maxWidth: "100%",
+          padding: 12,
+          gap: 12,
+        }}
+      >
         <Text
-          style={{
-            color: props.theme.colors.foreground,
-            fontWeight: "600",
-            paddingHorizontal: 12,
-            paddingTop: 12,
-          }}
+          accessibilityRole="header"
+          style={{ color: props.theme.colors.foreground, fontWeight: "600" }}
         >
           Grok activity · {data.items.filter((item) => item.status === "running").length} running
         </Text>
         <ActivityList {...props} data={data} error={store.getError()} />
-        <Pressable
-          accessibilityRole="button"
-          onPress={props.close}
-          style={{ minHeight: 44, padding: 12 }}
-        >
-          <Text style={{ color: props.theme.colors.foreground }}>Close</Text>
-        </Pressable>
       </View>
     );
   };

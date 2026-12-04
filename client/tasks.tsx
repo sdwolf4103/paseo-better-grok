@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
 import type {
   PluginButtonContentProps,
@@ -33,7 +33,7 @@ function label(data: Tasks) {
   return `Tasks ${data.items.filter((item) => taskStatus(item) === "completed").length}/${data.items.length}`;
 }
 function taskPopover(store: ReturnType<typeof createTaskStore>) {
-  return function TaskPopover({ theme, layout, close }: PluginButtonContentProps) {
+  return function TaskPopover({ theme, layout }: PluginButtonContentProps) {
     const data = useSyncExternalStore(store.subscribe, store.get, store.get);
     return (
       <View
@@ -43,7 +43,6 @@ function taskPopover(store: ReturnType<typeof createTaskStore>) {
           gap: 12,
           width: layout.compact ? "100%" : 400,
           maxWidth: "100%",
-          backgroundColor: theme.colors.surface0,
         }}
       >
         <Text
@@ -82,13 +81,6 @@ function taskPopover(store: ReturnType<typeof createTaskStore>) {
             <Text style={{ color: theme.colors.foregroundMuted }}>No current tasks.</Text>
           )}
         </ScrollView>
-        <Pressable
-          accessibilityRole="button"
-          onPress={close}
-          style={{ minHeight: 44, justifyContent: "center" }}
-        >
-          <Text style={{ color: theme.colors.foreground }}>Close</Text>
-        </Pressable>
       </View>
     );
   };

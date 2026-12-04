@@ -22,8 +22,19 @@ export function GrokMarkdown({
   theme,
   compact = false,
 }: Pick<PluginHostProps, "theme"> & { text: string; compact?: boolean }) {
-  const tokens = useMemo(() => markdownTokens(text), [text]);
+  const hostFullMessage = !compact && Platform.OS === "web";
+  const tokens = useMemo(
+    () => (hostFullMessage ? [] : markdownTokens(text)),
+    [hostFullMessage, text],
+  );
   const toast = useToast();
+  if (hostFullMessage)
+    return (
+      <View testID="grok-markdown" style={{ minWidth: 0 }}>
+        <GrokMarkdownStyle theme={theme} />
+        <Markdown>{text}</Markdown>
+      </View>
+    );
   const references = tokens
     .filter((token) => token.type === "def")
     .map((token) => token.raw)
@@ -213,6 +224,11 @@ export function GrokMessage({
   layout,
 }: PluginTimelineItemProps<z.infer<typeof messageSchema>>) {
   const toast = useToast();
+  const footerText: TextStyle = {
+    color: theme.colors.foregroundMuted,
+    fontSize: layout.compact ? 13 : 12,
+    lineHeight: layout.compact ? 20 : 18,
+  };
   return (
     <View style={{ minWidth: 0 }}>
       <GrokMarkdown text={item.data.text} theme={theme} />
@@ -226,7 +242,7 @@ export function GrokMessage({
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Copy reply Markdown"
+          accessibilityLabel="Copy this message as Markdown"
           testID="grok-copy-reply"
           onPress={() => {
             void copyText(item.data.text).then(
@@ -239,19 +255,18 @@ export function GrokMessage({
             justifyContent: "center",
             minHeight: layout.compact ? 44 : 28,
             minWidth: layout.compact ? 44 : 24,
-            paddingHorizontal: layout.compact ? 8 : 6,
+            paddingLeft: 0,
+            paddingRight: layout.compact ? 8 : 6,
             borderRadius: 4,
           }}
         >
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: layout.compact ? 12 : 11 }}>
-            Copy reply
-          </Text>
+          <Text style={footerText}>Copy</Text>
         </Pressable>
         {item.data.elapsed ? (
           <Text
             accessibilityLabel={`Elapsed ${item.data.elapsed}`}
             testID="grok-reply-elapsed"
-            style={{ color: theme.colors.foregroundMuted, fontSize: layout.compact ? 12 : 11 }}
+            style={footerText}
           >
             {item.data.elapsed}
           </Text>

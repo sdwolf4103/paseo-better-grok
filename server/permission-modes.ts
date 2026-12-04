@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AcpStream, AcpStreamMessage, AcpTransformer } from "@getpaseo/plugin/server/acp";
+import { planPermissionPrefix } from "./plan-transport.js";
 
 export const permissionModes = [
   {
@@ -17,7 +18,7 @@ export const permissionModes = [
   {
     id: "grok-always",
     label: "Always approve",
-    description: "Allow tools automatically under Grok's native policy. Plans always need review.",
+    description: "Follow Grok's native Always approval flow. Plans always need review.",
     icon: "ShieldAlert",
     isUnattended: true,
   },
@@ -34,6 +35,18 @@ const modeParams = sessionParams.extend({
   modeId: z.enum(["grok-ask", "grok-auto", "grok-always"]),
 });
 const object = z.record(z.string(), z.unknown());
+const permissionParams = sessionParams.extend({
+  toolCall: z.object({ toolCallId: z.string().min(1) }),
+  options: z.array(
+    z.object({
+      optionId: z.string().min(1),
+      kind: z.enum(["allow_once", "allow_always", "reject_once", "reject_always"]),
+    }),
+  ),
+});
+const modeCommand = z.object({
+  prompt: z.array(z.object({ type: z.string(), text: z.string().optional() }).passthrough()),
+});
 
 // The public SDK keeps selection/state; these hooks supply native composer presentation.
 export const permissionModePresentation: AcpTransformer = {
@@ -56,6 +69,9 @@ export function adaptPermissionModes(
   >();
   const prompts = new Map<string | number, string>();
   const permissions = new Map<string | number, string>();
+  const cancelled = new Set<string>();
+  const unknownModes = new Set<string>();
+  const modeCommands = new Set<string | number>();
   let controller: ReadableStreamDefaultController<AcpStreamMessage>;
   let closed = false;
   let closing: Promise<void> | undefined;
@@ -134,11 +150,62 @@ export function adaptPermissionModes(
                   "id" in message &&
                   message.id !== null &&
                   session.success
-                )
+                ) {
+                  const parsed = permissionParams.safeParse(message.params);
+                  if (
+                    parsed.success &&
+                    !parsed.data.toolCall.toolCallId.startsWith(planPermissionPrefix) &&
+                    sessions.get(session.data.sessionId)?.mode === "grok-always" &&
+                    !cancelled.has(session.data.sessionId) &&
+                    !unknownModes.has(session.data.sessionId) &&
+                    ![...changes.values()].some(
+                      (change) => change.sessionId === session.data.sessionId,
+                    ) &&
+                    ![...opens.values()].some(
+                      (opening) => opening.params.sessionId === session.data.sessionId,
+                    ) &&
+                    new Set(parsed.data.options.map((option) => option.optionId)).size ===
+                      parsed.data.options.length
+                  ) {
+                    // Grok's pager answers the first AllowOnce in Always mode. Plans stay manual.
+                    const allow = parsed.data.options.find(
+                      (option) => option.kind === "allow_once",
+                    );
+                    if (allow) {
+                      // Keep reading while a commented Plan waits for its native mode reply.
+                      void nativeWrite({
+                        jsonrpc: "2.0",
+                        id: message.id,
+                        result: { outcome: { outcome: "selected", optionId: allow.optionId } },
+                      }).catch(() => {});
+                      continue;
+                    }
+                  }
                   permissions.set(message.id, session.data.sessionId);
+                }
               } else if (message.id !== null) {
                 const id = message.id;
+                const promptSessionId = prompts.get(id);
                 prompts.delete(id);
+                if (modeCommands.delete(id) && promptSessionId && "result" in message) {
+                  const session = sessions.get(promptSessionId);
+                  if (session) {
+                    session.mode = await restoreMode(session.params.cwd, promptSessionId);
+                    if (closed) return;
+                    unknownModes.delete(promptSessionId);
+                    output.enqueue({
+                      jsonrpc: "2.0",
+                      method: "session/update",
+                      params: {
+                        sessionId: promptSessionId,
+                        update: {
+                          sessionUpdate: "current_mode_update",
+                          currentModeId: session.mode,
+                        },
+                      },
+                    });
+                  }
+                }
                 const change = changes.get(message.id);
                 if (change) {
                   clearTimeout(change.timer);
@@ -152,6 +219,7 @@ export function adaptPermissionModes(
                     const session = sessions.get(change.sessionId);
                     if (!session) throw new Error("Grok permission session disappeared");
                     session.mode = change.mode;
+                    unknownModes.delete(change.sessionId);
                     message = { jsonrpc: "2.0", id: message.id, result: {} };
                   }
                 }
@@ -163,6 +231,8 @@ export function adaptPermissionModes(
                     const result = object.parse(message.result);
                     const sessionId = z.string().parse(result.sessionId ?? params.sessionId);
                     sessions.set(sessionId, { params, mode });
+                    cancelled.delete(sessionId);
+                    unknownModes.delete(sessionId);
                     message = {
                       ...message,
                       result: {
@@ -193,6 +263,10 @@ export function adaptPermissionModes(
     writable: new WritableStream({
       async write(message) {
         if (closed) throw new Error("Grok permission transport is closed");
+        if ("method" in message && message.method === "session/cancel") {
+          const session = sessionParams.safeParse(message.params);
+          if (session.success) cancelled.add(session.data.sessionId);
+        }
         if ("method" in message && "id" in message && message.id !== null) {
           if (message.method === "session/new" || message.method === "session/load") {
             const params = openParams.parse(message.params);
@@ -221,10 +295,6 @@ export function adaptPermissionModes(
             const { sessionId, modeId } = parsed.data;
             if ([...changes.values()].some((change) => change.sessionId === sessionId)) {
               reject(message.id, "Wait for the approval mode change to finish.");
-              return;
-            }
-            if (session.mode === modeId) {
-              controller.enqueue({ jsonrpc: "2.0", id: message.id, result: {} });
               return;
             }
             if (busy(sessionId)) {
@@ -257,6 +327,20 @@ export function adaptPermissionModes(
             if ([...changes.values()].some((change) => change.sessionId === sessionId)) {
               reject(message.id, "Wait for the approval mode change to finish.");
               return;
+            }
+            cancelled.delete(sessionId);
+            const command = modeCommand.safeParse(message.params);
+            if (
+              command.success &&
+              command.data.prompt.some(
+                (block) =>
+                  block.type === "text" &&
+                  /^\s*\/(?:always-approve|yolo)(?:\s|$)/.test(block.text ?? ""),
+              )
+            ) {
+              // Native slash commands can change policy without session/set_mode.
+              unknownModes.add(sessionId);
+              modeCommands.add(message.id);
             }
             prompts.set(message.id, sessionId);
           }

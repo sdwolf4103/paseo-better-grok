@@ -1,5 +1,13 @@
 {
   "id": "grok-plan-approval",
+  "name": "Better Grok",
+  "description": "Grok plan review, native context tracking, and background activity for Paseo",
+  "icon": "assets/icon.png",
+  "media": [
+    "assets/screenshots/markdown-colors.png",
+    "assets/screenshots/plan-review-comments.png",
+    "assets/screenshots/grok-activity-compact.png"
+  ],
   "requirements": {
     "paseo": ">=0.18.2"
   },

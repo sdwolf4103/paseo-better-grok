@@ -21,6 +21,11 @@ testoutputs/
 test-results/
 playwright-report/
 screenshots/
+!assets/screenshots/
+assets/screenshots/*
+!assets/screenshots/markdown-colors.png
+!assets/screenshots/plan-review-comments.png
+!assets/screenshots/grok-activity-compact.png
 sessions/
 conversations/
 會話/

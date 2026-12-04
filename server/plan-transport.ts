@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { AcpStream, AcpStreamMessage } from "@getpaseo/plugin/server/acp";
 import type { PlanReviewBridge, PlanDecision } from "./plan-review.js";
 
+export const planPermissionPrefix = "grok-plan:";
+
 const planParams = z.object({
   sessionId: z.string().min(1),
   toolCallId: z.string().min(1),
@@ -147,7 +149,7 @@ export function adaptPlanRequests(
             }
             const { sessionId, planContent } = parsed.data;
             // Paseo keys permissions by toolCallId. A fresh ID also isolates stale cards.
-            const toolCallId = `grok-plan:${randomUUID()}`;
+            const toolCallId = `${planPermissionPrefix}${randomUUID()}`;
             requests.set(message.id, toolCallId);
             pending.set(message.id, {
               sessionId,

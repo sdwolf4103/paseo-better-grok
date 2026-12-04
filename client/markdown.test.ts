@@ -1,20 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { copyText, toast } = vi.hoisted(() => ({
+const { copyText, toast, platform, openURL } = vi.hoisted(() => ({
   copyText: vi.fn(),
   toast: { show: vi.fn(), error: vi.fn() },
+  platform: { OS: "ios" },
+  openURL: vi.fn(),
 }));
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
   useMemo: (factory: () => unknown) => factory(),
 }));
 vi.mock("react-native", () => ({
-  Linking: { openURL: vi.fn() },
-  Platform: { OS: "ios" },
+  Linking: { openURL },
+  Platform: platform,
   Pressable: "Pressable",
   Text: "Text",
   View: "View",
-  processColor: () => 0,
+  processColor: (value: string) => (value === "#000000" ? 0x000000 : 0xffffff),
 }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({
   Markdown: "Markdown",
@@ -102,6 +104,42 @@ describe("cross-platform Grok Markdown", () => {
     ])
       expect(hostMarkdown(markdownTokens(source)[0]), source).toBe(false);
   });
+  it("uses theme colors for native full and compact headings, code and links", () => {
+    for (const platformName of ["ios", "android"]) {
+      platform.OS = platformName;
+      for (const foreground of ["#000000", "#ffffff"]) {
+        const dark = foreground === "#ffffff";
+        const expectedHeading = dark ? "#b294e8" : "#7652a3";
+        const expectedCode = dark ? "#6bb6c9" : "#176c80";
+        for (const compact of [false, true]) {
+          const tree = GrokMarkdown({
+            text: "# Heading\n\n`code` [link](https://example.com)",
+            theme: { colors: { ...theme.colors, foreground } } as never,
+            compact,
+          });
+          expect(findTestId(tree, "grok-markdown-heading")?.style).toMatchObject({
+            color: expectedHeading,
+          });
+          expect(findTestId(tree, "grok-markdown-code")?.style).toMatchObject({
+            color: expectedCode,
+          });
+          const link = (function findLink(node: unknown): Record<string, unknown> | undefined {
+            if (!node || typeof node !== "object") return undefined;
+            const props = (node as { props?: Record<string, unknown> }).props;
+            if (props?.accessibilityRole === "link") return props;
+            const children = props?.children;
+            for (const child of Array.isArray(children) ? children : [children]) {
+              const found = findLink(child);
+              if (found) return found;
+            }
+          })(tree)!;
+          expect(link.style).toMatchObject({ color: expectedCode });
+          expect(link.href).toBeUndefined();
+          expect(link.onPress).toBeTypeOf("function");
+        }
+      }
+    }
+  });
   it("keeps copy action on reply renderer only and uses compact touch sizing with retry feedback", async () => {
     const markdown = GrokMarkdown({ text: "Activity detail", theme });
     expect(findTestId(markdown, "grok-copy-reply")).toBeUndefined();
@@ -125,7 +163,7 @@ describe("cross-platform Grok Markdown", () => {
     const button = findTestId(reply, "grok-copy-reply")!;
     expect(button).toMatchObject({
       accessibilityRole: "button",
-      accessibilityLabel: "Copy reply Markdown",
+      accessibilityLabel: "Copy this message as Markdown",
       style: expect.objectContaining({ minHeight: 44, minWidth: 44 }),
     });
     copyText.mockRejectedValueOnce(new Error("denied")).mockResolvedValueOnce(undefined);
@@ -153,5 +191,102 @@ describe("cross-platform Grok Markdown", () => {
       "mailto:hello@example.com",
     ])
       expect(markdownLink(value)).toBe(value);
+  });
+});
+
+const regressionTheme = (foreground = "#000000") =>
+  ({ colors: { foreground, border: "#cccccc" } }) as never;
+function find(
+  node: unknown,
+  predicate: (props: Record<string, unknown>) => boolean,
+): Record<string, unknown> | undefined {
+  if (!node || typeof node !== "object") return;
+  const props = (node as { props?: Record<string, unknown> }).props;
+  if (props && predicate(props)) return props;
+  const children = props?.children;
+  for (const child of Array.isArray(children) ? children : [children]) {
+    const result = find(child, predicate);
+    if (result) return result;
+  }
+}
+
+describe("newer native full-message Markdown regression", () => {
+  it("preserves web host full rendering and custom compact routing", () => {
+    platform.OS = "web";
+    const full = GrokMarkdown({ text: "# Full text", theme: regressionTheme() });
+    expect(find(full, (props) => props.children === "# Full text" && !props.testID)).toBeDefined();
+    platform.OS = "ios";
+    const compact = GrokMarkdown({ text: "# Compact", theme: regressionTheme(), compact: true });
+    expect(find(compact, (props) => props.testID === "grok-compact-markdown")).toBeDefined();
+    expect(find(compact, (props) => props.testID === "grok-markdown-heading")?.style).toMatchObject(
+      { color: "#7652a3" },
+    );
+  });
+
+  it("renders native full headings, inline code and safe links with theme colors", () => {
+    for (const platformName of ["ios", "android"]) {
+      platform.OS = platformName;
+      for (const foreground of ["#000000", "#ffffff"]) {
+        const dark = foreground === "#ffffff";
+        const headingColor = dark ? "#b294e8" : "#7652a3";
+        const codeColor = dark ? "#6bb6c9" : "#176c80";
+        const full = GrokMarkdown({
+          text: "# Heading\n\n`code` [link](https://example.com)",
+          theme: regressionTheme(foreground),
+        });
+        expect(
+          find(full, (props) => props.testID === "grok-markdown-heading")?.style,
+        ).toMatchObject({ color: headingColor });
+        expect(find(full, (props) => props.testID === "grok-markdown-code")?.style).toMatchObject({
+          color: codeColor,
+        });
+        const link = find(full, (props) => props.accessibilityRole === "link");
+        expect(link?.style).toMatchObject({ color: codeColor });
+        expect(link?.onPress).toBeTypeOf("function");
+      }
+    }
+  });
+
+  it("delegates rich content and reference links to host Markdown", () => {
+    platform.OS = "ios";
+    const full = GrokMarkdown({
+      text: "|a|b|\n|-|-|\n|1|2|\n\n![alt](https://example.com/x.png)\n\n```js\nconst x=1\n```\n\n$x^2$\n\n[r]: https://example.com\n\n[reference][r]",
+      theme: regressionTheme(),
+    });
+    const markdown = (function collect(node: unknown, found: unknown[] = []): unknown[] {
+      if (!node || typeof node !== "object") return found;
+      const props = (node as { props?: Record<string, unknown> }).props;
+      if (
+        props &&
+        Object.prototype.hasOwnProperty.call(props, "children") &&
+        (node as { type?: unknown }).type === "Markdown"
+      )
+        found.push(props.children);
+      const children = props?.children;
+      for (const child of Array.isArray(children) ? children : [children]) collect(child, found);
+      return found;
+    })(full);
+    expect(markdown.some((text) => typeof text === "string" && text.includes("|a|b|"))).toBe(true);
+    expect(markdown.some((text) => typeof text === "string" && text.includes("![alt]"))).toBe(true);
+    expect(markdown.some((text) => typeof text === "string" && text.includes("```js"))).toBe(true);
+    expect(markdown.some((text) => typeof text === "string" && text.includes("$x^2$"))).toBe(true);
+    expect(
+      markdown.some(
+        (text) => typeof text === "string" && text.includes("[r]: https://example.com"),
+      ),
+    ).toBe(true);
+  });
+
+  it("tolerates incomplete streamed Markdown", () => {
+    for (const text of [
+      "",
+      "# ",
+      "Text `partial",
+      "**partial",
+      "[partial](https://",
+      "```ts\nconst x =",
+    ]) {
+      expect(() => GrokMarkdown({ text, theme: regressionTheme() })).not.toThrow();
+    }
   });
 });

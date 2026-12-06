@@ -7,6 +7,7 @@ import { compactionPresentation } from "./server/compaction.js";
 import { permissionModePresentation } from "./server/permission-modes.js";
 import { withPlanReviews, type PlanReviewBridge } from "./server/plan-review.js";
 import { withSubagentRows } from "./server/subagent-rows.js";
+import { withGrokReplyPresentation } from "./server/reply-presentation.js";
 import { withTurnMetrics } from "./server/turn-metrics.js";
 import { withHiddenThinking } from "./server/thinking.js";
 import { todoPresentation } from "./server/todo-window.js";
@@ -43,12 +44,14 @@ export default function contribute(server: PluginServerContext) {
         ...identity,
         connector: () => connectGrok(launch, bridge, rewind),
       }).connect(request);
-      return withTurnMetrics(
-        withActivityMetadata(
-          withHiddenThinking(
-            withSubagentRows(
-              withGrokTasks(
-                withPlanReviews(withRewind(connection, rewind, request.capabilities), bridge),
+      return withGrokReplyPresentation(
+        withTurnMetrics(
+          withActivityMetadata(
+            withHiddenThinking(
+              withSubagentRows(
+                withGrokTasks(
+                  withPlanReviews(withRewind(connection, rewind, request.capabilities), bridge),
+                ),
               ),
             ),
           ),

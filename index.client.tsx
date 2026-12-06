@@ -1,3 +1,4 @@
+import { grokReplyPresentation } from "./shared/reply-presentation.js";
 import { registerRewind } from "./client/rewind.js";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { registerTaskPills, TaskHistory } from "./client/tasks.js";
@@ -15,6 +16,11 @@ import { compactionSchema } from "./shared/compaction.js";
 
 export default function contribute(client: PluginClientContext) {
   registerRewind(client);
+  client.addTimelineTransformer({
+    id: "grok-reply-colors",
+    query: { itemType: "assistant_message" },
+    transform: ({ item }) => grokReplyPresentation(item),
+  });
   client.addTimelineTransformer({
     id: "compact-grok-tools",
     query: { itemType: "tool_call" },

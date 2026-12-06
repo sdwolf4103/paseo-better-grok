@@ -1,8 +1,15 @@
 # Changelog
 
-## 0.1.0 — Initial release candidate
+## 0.2.0
 
-This version is prepared locally for Git distribution and official Paseo registry review. Publication and registry approval are pending.
+- Rewind a conversation from one of your messages. That message and everything after it are removed; workspace files stay unchanged. Rewind works in conversations started with this version.
+- Restore purple Markdown headings, cyan inline code and links, and per-message Markdown Copy for new Grok replies. Replies still stay readable when the plugin is disabled.
+
+Existing messages keep their current appearance. `/rewind` explains how to use the message actions.
+
+## 0.1.0
+
+First public release.
 
 ### Features
 

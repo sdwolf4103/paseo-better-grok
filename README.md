@@ -2,7 +2,7 @@
 
 # Better Grok for Paseo
 
-A Paseo plugin for Grok with a cleaner timeline, native context tracking, background activity, tool approval controls, interactive clarification forms, and line-by-line plan review.
+Review Grok plans, track context and background work, and rewind conversations in Paseo.
 
 ## What you get
 
@@ -12,15 +12,16 @@ A Paseo plugin for Grok with a cleaner timeline, native context tracking, backgr
 - **Background work in one place.** Inspect commands, monitors, and subagents through **Grok activity**, including available output and progress. Compact tool rows keep the timeline readable.
 - **Focused tasks and replies.** Keep active and reopened tasks visible while hiding routine task-update calls and raw reasoning updates from newly rendered turns.
 - **Interactive clarification.** Answer single-choice, multiple-choice, custom **Other**, and free-text questions through Paseo forms.
-- **Native reply storage.** New replies use Paseo's native assistant messages, so their text remains readable after disabling or removing the plugin. Markdown, copying, and completed-turn timing use the host client's presentation and capabilities.
+- **Conversation rewind.** Remove one of your messages and everything after it while keeping workspace files unchanged. Rewind works in conversations started with version 0.2.0 or later.
+- **Colored replies with native storage.** New Grok replies use purple headings and cyan inline code and links, with per-message Markdown Copy. They remain native assistant messages in storage, so their text stays readable after disabling or removing the plugin. Completed-turn timing and turn actions remain host-provided.
 
 ## Preview
 
-Plugin components rendered with sample data in an isolated desktop preview. The surrounding presentation and host services are mocked; these images illustrate the components and are not full-app Paseo screenshots. The reply preview shows the legacy renderer retained for earlier saved plugin messages.
+Plugin components rendered with sample data in an isolated desktop preview. The surrounding presentation and host services are mocked; these images illustrate the components and are not full-app Paseo screenshots. The reply preview shows the renderer used for new Grok replies and earlier saved plugin replies.
 
-### Legacy Markdown reply renderer
+### Markdown reply renderer
 
-Earlier saved plugin replies retain this renderer while the plugin is enabled. New replies use Paseo's native Markdown and assistant actions; their colors, copy granularity, and timing placement follow the host client.
+New Grok replies use this renderer while staying native messages in storage. Older native replies keep Paseo’s default styling. Earlier saved plugin replies still need the plugin.
 
 [![Complete Markdown reply with purple headings, cyan inline code and links, a code block, and a table](assets/screenshots/markdown-colors.png)](assets/screenshots/markdown-colors.png)
 
@@ -46,18 +47,24 @@ Expand a command or subagent to inspect its details, while keeping completed wor
 
 ## Install from Git
 
-Version **0.1.0** is being prepared locally for release. Official registry review and listing are pending. See [CHANGELOG.md](CHANGELOG.md) for release notes and [OVERVIEW.md](OVERVIEW.md) for the listing overview.
+Version **0.2.0** is available from Git. The [Paseo plugin registry entry](https://github.com/getpaseo/plugins/pull/4486) is pinned to **0.1.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes and [OVERVIEW.md](OVERVIEW.md) for the listing overview.
 
 Install the currently published Git version:
 
 ```sh
-paseo --host localhost:6767 plugin install git:sdwolf4103/paseo-better-grok
+paseo --host localhost:6767 plugin install git:sdwolf4103/paseo-better-grok --ref v0.2.0
 paseo --host localhost:6767 plugin ls grok-plan-approval
 ```
 
-The public default branch may differ from the local candidate. For a reproducible installation, append `--ref <full-commit-sha>` using the final published commit. Git installs prepare production dependencies using the committed lockfile.
+You can also pin a full commit SHA with `--ref <full-commit-sha>`. Git installs prepare production dependencies using the committed lockfile.
 
 Confirm the plugin is `running`, then start a **new conversation** and select **Grok · Plan approval** (`grok-plan-approval`). Existing conversations retain their current provider.
+
+## Rewind a conversation
+
+- When Grok is idle, open one of your messages’ actions and choose **Rewind → Rewind conversation**. This removes that message and later history while keeping workspace files unchanged.
+- Rewind works only in conversations started with version 0.2.0 or later. Older conversations and native-generated messages without rewind identity are unsupported. Paseo must support conversation rewind; this release was tested with Paseo 0.19.2.
+- `/rewind` explains where to find Rewind in the message actions.
 
 ## Behavior and limitations
 
@@ -67,7 +74,7 @@ Confirm the plugin is `running`, then start a **new conversation** and select **
 - Paseo saves the selected approval mode per conversation. On first import, local Grok session records can restore a recorded Always approve state; missing or incomplete records fall back to Ask. Reselect Auto-review after import when its state cannot be recovered.
 - **Grok activity** displays status and output. Stop running work through Grok's tools or Paseo's **Stop** action. Unconfirmed or replayed unfinished work may show `unknown` or a pending-confirmation label.
 - New assistant replies remain native, including their text and message identity. Disabling or removing the plugin preserves their readability through Paseo. Earlier saved plugin messages and plugin-only cards still require the plugin; this update does not migrate existing conversation records.
-- New replies use host-native Markdown and copying. The plugin reports completed-turn `Elapsed` metrics; their visibility and placement depend on the host. Legacy per-message Copy, custom reply colors, and inline elapsed labels apply only to earlier saved plugin replies while enabled. Context readings depend on native usage reports.
+- New Grok replies use colored Markdown and per-message Copy. Older native replies keep Paseo’s default styling; no saved history is rewritten. With the plugin disabled, native replies use host Markdown and copying. The plugin reports completed-turn `Elapsed` metrics; their visibility and placement depend on the host. Inline elapsed labels remain limited to earlier saved plugin replies. Context readings depend on native usage reports.
 - The daemon-resolved environment launches Grok. Per-session environment overrides and launch wraps are unsupported. Future Paseo and Grok releases require compatibility checks.
 
 <details>

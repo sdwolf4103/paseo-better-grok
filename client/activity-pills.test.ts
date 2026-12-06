@@ -22,6 +22,7 @@ vi.mock("./activity.js", () => ({
   activityPopover: vi.fn((store: unknown) => ({ store })),
 }));
 
+vi.mock("./rewind.js", () => ({ registerRewind: () => {} }));
 vi.mock("./tasks.js", () => ({ registerTaskPills: () => async () => {}, TaskHistory: () => null }));
 vi.mock("./plan-review.js", () => ({ PlanReviewCard: vi.fn(() => null) }));
 vi.mock("./tool-row.js", () => ({ CompactToolRow: vi.fn(() => null) }));

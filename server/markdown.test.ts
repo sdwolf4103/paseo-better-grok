@@ -82,7 +82,13 @@ it("registers Grok streams as native assistant messages without duplicate plugin
   };
   emit(legacy);
 
-  expect(events.slice(1, 3)).toEqual(chunks);
+  expect(events.slice(1, 3)).toEqual(
+    chunks.map((event) =>
+      event.type === "timeline.item"
+        ? { ...event, item: { ...event.item, messageId: "grok-plan-approval:reply:m" } }
+        : event,
+    ),
+  );
   expect(events).toHaveLength(5);
   expect(events[3]).toMatchObject({
     type: "session.turn",

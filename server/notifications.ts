@@ -14,10 +14,11 @@ export function filterSyntheticNotifications(source: AcpStream): AcpStream {
   };
 }
 
-function isSyntheticNotification(message: AcpStreamMessage): boolean {
-  if (!("method" in message) || "id" in message || message.method !== "session/update")
-    return false;
-  const params = message.params;
+export function isSyntheticNotification(message: unknown): boolean {
+  if (!message || typeof message !== "object" || Array.isArray(message)) return false;
+  const envelope = message as Record<string, unknown>;
+  if ("id" in envelope || envelope.method !== "session/update") return false;
+  const params = envelope.params;
   if (!params || typeof params !== "object" || !("update" in params)) return false;
   const update = params.update;
   if (!update || typeof update !== "object") return false;

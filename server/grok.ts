@@ -12,8 +12,13 @@ import { adaptQuestionRequests } from "./question-transport.js";
 import { adaptPermissionModes } from "./permission-modes.js";
 import { readSessionMode } from "./session-mode.js";
 import type { PlanReviewBridge } from "./plan-review.js";
+import { adaptRewindTransport, type RewindBridge } from "./rewind.js";
 
-export async function connectGrok(launch: ProviderLaunch, bridge?: PlanReviewBridge) {
+export async function connectGrok(
+  launch: ProviderLaunch,
+  bridge?: PlanReviewBridge,
+  rewind?: RewindBridge,
+) {
   const child = spawnProcess(launch.command, launch.args, { env: launch.env, stdio: "pipe" });
   const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
   child.stderr.resume();
@@ -40,7 +45,7 @@ export async function connectGrok(launch: ProviderLaunch, bridge?: PlanReviewBri
     adaptActivities(
       adaptPermissionModes(
         adaptPlanRequests(
-          adaptQuestionRequests(source),
+          adaptQuestionRequests(rewind ? adaptRewindTransport(source, rewind) : source),
           async () => {
             child.stdin.end();
             if (child.exitCode === null && child.signalCode === null)

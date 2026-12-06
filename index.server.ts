@@ -12,6 +12,7 @@ import { withHiddenThinking } from "./server/thinking.js";
 import { todoPresentation } from "./server/todo-window.js";
 import { withGrokTasks } from "./server/tasks.js";
 import { toolPresentation } from "./server/tool-presentation.js";
+import { RewindBridge, withRewind } from "./server/rewind.js";
 
 const identity = {
   id: "grok-plan-approval",
@@ -36,14 +37,21 @@ export default function contribute(server: PluginServerContext) {
       if (!request.capabilities.includes("timeline.plugin"))
         throw new Error("Update Paseo to use plan review comments");
       const bridge: PlanReviewBridge = { decisions: new Map() };
+      const rewind = new RewindBridge();
       // Keep unattended auto-accept unset: each Plan waits for the permission response.
       const connection = await runAcpProvider({
         ...identity,
-        connector: () => connectGrok(launch, bridge),
+        connector: () => connectGrok(launch, bridge, rewind),
       }).connect(request);
       return withTurnMetrics(
         withActivityMetadata(
-          withHiddenThinking(withSubagentRows(withGrokTasks(withPlanReviews(connection, bridge)))),
+          withHiddenThinking(
+            withSubagentRows(
+              withGrokTasks(
+                withPlanReviews(withRewind(connection, rewind, request.capabilities), bridge),
+              ),
+            ),
+          ),
         ),
       );
     },

@@ -1,3 +1,4 @@
+import { registerRewind } from "./client/rewind.js";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { registerTaskPills, TaskHistory } from "./client/tasks.js";
 import { tasksSchema } from "./shared/tasks.js";
@@ -13,6 +14,7 @@ import { CompactionRow } from "./client/compaction.js";
 import { compactionSchema } from "./shared/compaction.js";
 
 export default function contribute(client: PluginClientContext) {
+  registerRewind(client);
   client.addTimelineTransformer({
     id: "compact-grok-tools",
     query: { itemType: "tool_call" },

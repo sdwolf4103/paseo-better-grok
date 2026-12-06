@@ -46,7 +46,7 @@ Expand a command or subagent to inspect its details, while keeping completed wor
 
 ## Install from Git
 
-Version **0.1.0** is being prepared locally for release. Official registry review and listing are pending. See [CHANGELOG.md](CHANGELOG.md) for release notes and [OVERVIEW.md](OVERVIEW.md) for the listing overview.
+Version **0.1.0** is published and approved in the [Paseo plugin registry](https://github.com/getpaseo/plugins/pull/4486). See [CHANGELOG.md](CHANGELOG.md) for release notes and [OVERVIEW.md](OVERVIEW.md) for the listing overview.
 
 Install the currently published Git version:
 
@@ -58,6 +58,12 @@ paseo --host localhost:6767 plugin ls grok-plan-approval
 The public default branch may differ from the local candidate. For a reproducible installation, append `--ref <full-commit-sha>` using the final published commit. Git installs prepare production dependencies using the committed lockfile.
 
 Confirm the plugin is `running`, then start a **new conversation** and select **Grok · Plan approval** (`grok-plan-approval`). Existing conversations retain their current provider.
+
+## Rewind a conversation
+
+- When Grok is idle, open a message's actions and choose **Rewind → Rewind conversation**. This removes that message and later history while keeping workspace files unchanged.
+- Rewind requires messages sent with this version of the plugin. Older or native-generated messages without rewind identity are unsupported.
+- `/rewind` opens guidance to the message action. Paseo's public plugin API provides no direct slash-command rewind picker.
 
 ## Behavior and limitations
 

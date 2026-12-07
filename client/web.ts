@@ -13,6 +13,7 @@ export function GrokMarkdownStyle({ theme }: Pick<PluginHostProps, "theme">) {
       128_000;
   const heading = dark ? "#b294e8" : "#7652a3";
   const code = dark ? "#6bb6c9" : "#176c80";
+  const link = dark ? "#93b4ff" : "#2459b8";
   // Public Markdown has no theme props; keep web overrides inside plugin-owned output.
   return createElement(
     "style",
@@ -34,7 +35,20 @@ export function GrokMarkdownStyle({ theme }: Pick<PluginHostProps, "theme">) {
   background-color: transparent !important;
   overflow-wrap: anywhere;
 }
-[data-testid="grok-markdown"] a { color: ${code} !important; }
+[data-testid="grok-markdown"] a,
+[data-testid="grok-compact-markdown"] a,
+[data-testid="grok-markdown-link"] {
+  color: ${link} !important;
+  text-decoration-line: underline !important;
+  text-decoration-style: dashed !important;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+[data-testid="grok-markdown"] a[href] code,
+[data-testid="grok-compact-markdown"] a[href] code,
+[data-testid="grok-markdown-link"] [data-testid="grok-markdown-code"] {
+  color: inherit !important;
+}
 [data-testid="grok-compact-markdown"] :is(p, ul, ol, blockquote, table) {
   font-size: 0.8125rem !important;
 }
@@ -51,7 +65,9 @@ export function GrokMarkdownStyle({ theme }: Pick<PluginHostProps, "theme">) {
 @media (forced-colors: active) {
   [data-testid="grok-markdown"] :is(h1, h2, h3, h4, h5, h6, code),
   [data-testid="grok-markdown-heading"], [data-testid="grok-markdown-code"] { color: CanvasText !important; }
-  [data-testid="grok-markdown"] a { color: LinkText !important; }
+  [data-testid="grok-markdown"] a,
+  [data-testid="grok-compact-markdown"] a,
+  [data-testid="grok-markdown-link"] { color: LinkText !important; }
 }
 `,
   );

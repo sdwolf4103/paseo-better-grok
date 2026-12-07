@@ -133,7 +133,11 @@ describe("cross-platform Grok Markdown", () => {
               if (found) return found;
             }
           })(tree)!;
-          expect(link.style).toMatchObject({ color: expectedCode });
+          expect(link.style).toMatchObject({
+            color: dark ? "#93b4ff" : "#2459b8",
+            textDecorationLine: "underline",
+            textDecorationStyle: "dashed",
+          });
           expect(link.href).toBeUndefined();
           expect(link.onPress).toBeTypeOf("function");
         }
@@ -241,7 +245,11 @@ describe("newer native full-message Markdown regression", () => {
           color: codeColor,
         });
         const link = find(full, (props) => props.accessibilityRole === "link");
-        expect(link?.style).toMatchObject({ color: codeColor });
+        expect(link?.style).toMatchObject({
+          color: dark ? "#93b4ff" : "#2459b8",
+          textDecorationLine: "underline",
+          textDecorationStyle: "dashed",
+        });
         expect(link?.onPress).toBeTypeOf("function");
       }
     }

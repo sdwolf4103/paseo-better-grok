@@ -51,6 +51,7 @@ export function GrokMarkdown({
       128_000;
   const heading = dark ? "#b294e8" : "#7652a3";
   const code = dark ? "#6bb6c9" : "#176c80";
+  const link = dark ? "#93b4ff" : "#2459b8";
   const body: TextStyle = {
     color: theme.colors.foreground,
     fontSize: compact ? 13 : 14,
@@ -95,9 +96,14 @@ export function GrokMarkdown({
           return (
             <Text
               key={index}
+              testID={href ? "grok-markdown-link" : undefined}
               accessibilityRole={href ? "link" : undefined}
               {...(href ? markdownLinkProps(href) : {})}
-              style={href ? { color: code, textDecorationLine: "underline" } : undefined}
+              style={
+                href
+                  ? { color: link, textDecorationLine: "underline", textDecorationStyle: "dashed" }
+                  : undefined
+              }
               onPress={
                 href && Platform.OS !== "web"
                   ? () => {

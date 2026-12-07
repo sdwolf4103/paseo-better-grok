@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Style links in blue with dashed underlines.
+
 ## 0.2.0
 
 - Rewind a conversation from one of your messages. That message and everything after it are removed; workspace files stay unchanged. Rewind works in conversations started with this version.

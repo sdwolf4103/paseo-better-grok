@@ -13,7 +13,7 @@ Review Grok plans, track context and background work, and rewind conversations i
 - **Focused tasks and replies.** Keep active and reopened tasks visible while hiding routine task-update calls and raw reasoning updates from newly rendered turns.
 - **Interactive clarification.** Answer single-choice, multiple-choice, custom **Other**, and free-text questions through Paseo forms.
 - **Conversation rewind.** Remove one of your messages and everything after it while keeping workspace files unchanged. Rewind works in conversations started with version 0.2.0 or later.
-- **Colored replies with native storage.** New Grok replies use purple headings and cyan inline code and links, with per-message Markdown Copy. They remain native assistant messages in storage, so their text stays readable after disabling or removing the plugin. Completed-turn timing and turn actions remain host-provided.
+- **Colored replies with native storage.** New Grok replies use purple headings, cyan inline code, and blue links with dashed underlines, with per-message Markdown Copy. They remain native assistant messages in storage, so their text stays readable after disabling or removing the plugin. Completed-turn timing and turn actions remain host-provided.
 
 ## Preview
 
@@ -47,12 +47,12 @@ Expand a command or subagent to inspect its details, while keeping completed wor
 
 ## Install from Git
 
-Version **0.2.0** is available from Git. The [Paseo plugin registry entry](https://github.com/getpaseo/plugins/pull/4486) is pinned to **0.1.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes and [OVERVIEW.md](OVERVIEW.md) for the listing overview.
+Version **0.2.1** is available on Git `main`. The [Paseo plugin registry entry](https://github.com/getpaseo/plugins/pull/4486) is pinned to **0.1.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes and [OVERVIEW.md](OVERVIEW.md) for the listing overview.
 
 Install the currently published Git version:
 
 ```sh
-paseo --host localhost:6767 plugin install git:sdwolf4103/paseo-better-grok --ref v0.2.0
+paseo --host localhost:6767 plugin install git:sdwolf4103/paseo-better-grok --ref main
 paseo --host localhost:6767 plugin ls grok-plan-approval
 ```
 

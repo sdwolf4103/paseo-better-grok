@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Share Activity and Tasks subscriptions and bound history reads.
+
 ## 0.2.1
 
 - Style links in blue with dashed underlines.

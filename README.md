@@ -47,12 +47,12 @@ Expand a command or subagent to inspect its details, while keeping completed wor
 
 ## Install from Git
 
-Version **0.2.1** is available on Git `main`. The [Paseo plugin registry entry](https://github.com/getpaseo/plugins/pull/4486) is pinned to **0.1.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes and [OVERVIEW.md](OVERVIEW.md) for the listing overview.
+Version **0.2.2** is available from Git. The [Paseo plugin registry entry](https://github.com/getpaseo/plugins/pull/4486) is pinned to **0.1.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes and [OVERVIEW.md](OVERVIEW.md) for the listing overview.
 
 Install the currently published Git version:
 
 ```sh
-paseo --host localhost:6767 plugin install git:sdwolf4103/paseo-better-grok --ref main
+paseo --host localhost:6767 plugin install git:sdwolf4103/paseo-better-grok --ref v0.2.2
 paseo --host localhost:6767 plugin ls grok-plan-approval
 ```
 

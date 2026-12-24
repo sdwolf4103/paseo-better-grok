@@ -10,6 +10,9 @@ vi.mock("./activity.js", () => ({
       get() {
         return this.data;
       },
+      getError() {
+        return this.error;
+      },
       set(data: { items: unknown[] }, error = "") {
         this.data = { ...data };
         this.error = error;
